@@ -10,6 +10,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
 html = html.replace("<head>", '<head>\n  <base href="../">\n  <meta name="viewport" content="width=device-width, initial-scale=1">', 1)
+# Premiere paints text fields with its own skin; a plain browser does not, so the demo gives them the dark look
+html = html.replace("</style>", "    input[type=text], textarea, select { background: #1F1534; color: #F8F1FD; }\n  </style>", 1)
 html = html.replace('<script src="core.js"></script>', '<script src="demo/fake_premiere.js"></script>\n  <script src="core.js"></script>', 1)
 assert "demo/fake_premiere.js" in html
 open(os.path.join(HERE, "panel.html"), "w", encoding="utf-8").write(html)

@@ -1,15 +1,15 @@
-// Shot Code Overlay: a Premiere Pro UXP panel for VFX shot codes, markers and shot ID overlays.
+// Shot Toolkit: a Premiere Pro UXP panel for VFX shot codes, markers and shot ID overlays.
 // A shot = a SPANNER marker over it (Name = shot code only, Comments = hashtags + notes; Purple, Yellow if #inhouse),
-// a LOCATOR marker (no length, Name "CODE  notes", White) and a PNG overlay on a video track. Pages (menu top-left):
-//   SHOTS         add shots (code + markers + PNG in one go) · PNG overlays (where they land, make, move) ·
-//                 shot list (scan) · export captions (.srt)
-//   MARKER TOOLS  marker colours · code-only names · add text · change case · replace · substitute · multi-find ·
-//                 turnover prep
-//   SETTINGS      shot codes (naming, numbering) · name rules        HELP log · about
+// a LOCATOR marker (no length, Name "CODE  notes", White) and a PNG overlay on a video track. Four tabs, each with its own row of pages:
+//   ADD    New shots (code + markers + PNG in one go) · Overlays (where they land, make, move)
+//   SHOTS  Scan (every shot, checked) · Captions (.srt)
+//   BATCH  Colours · Clean names · Edit text (find and replace, add to start or end, capitals, overwrite) ·
+//          Match a list · Plate names. Each shows a change list with a tick box per marker.
+//   SETUP  Shot codes (layout, numbering, folders) · Rules · Log · About (text size)
 // Pure logic lives in core.js (codes, numbering, captions, overlay planning), actions.js (bulk marker edits) and
 // png.js (the PNG renderer); all unit-tested.
 
-const VERSION = "0.5.3";
+const VERSION = "0.6.0";
 const ppro = require("premierepro");
 const uxp = require("uxp");
 const fsStore = uxp.storage.localFileSystem;
@@ -18,16 +18,16 @@ const Act = window.ShotActions;
 
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
-const STORE_KEY = "shotcode_overlay_cfg_v1";
+const STORE_KEY = "shotcode_overlay_cfg_v1";   // kept under the old name on purpose: renaming it would lose everyone's saved settings
 const TRACK_CLIP = () => ((ppro.Constants && ppro.Constants.TrackItemType && ppro.Constants.TrackItemType.CLIP !== undefined) ? ppro.Constants.TrackItemType.CLIP : 1);
 
 // Defaults: PROJECT_SCENE_NUMBER codes (SHOW_023_0010), each scene counting on its own. Everything here can be
-// changed under SETTINGS and saved to / loaded from a settings file.
+// changed on the Setup tab and saved to / loaded from a settings file.
 const cfg = Object.assign({
   source: "markers", target: 0, rangeOnly: false,
   fmtPrefix: "SHOW", fmtEp: false, fmtTag: true, fmtTagLabel: "scene", tagNeighbour: true,
   ep: "", numStart: 10, numStep: 10, numPad: 4, numCont: true, numScope: "camera", defTag: "", rules: Core.DEFAULT_TAG_RULES,
-  page: "newcodes", zoom: 100,
+  page: "newcodes", zoom: 100, editMode: "findreplace", usedFile: null,
   numMode: "slot", mkSpan: true, mkLoc: true, mkPng: true, colSpan: "2", colInh: "4", colLoc: "5",
   pngTrackSeq: {}, pngX: 72, pngY: 59, pngBase: "", pngBin: "Shot ID Images", outDir: "", driveDir: "",
 }, (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); } catch (e) { return {}; } })());
@@ -42,13 +42,13 @@ function saveCfg() { try { localStorage.setItem(STORE_KEY, JSON.stringify(cfg));
 
 let ctxCache = null;      // { fps, offsetSec } of the last read
 let plan = null;          // last scan: { jobs, skipped }
-let seqMarkers = [];      // last read of the sequence markers (plain objects), for samples and "view all"
+let seqMarkers = [];      // last read of the sequence markers (plain objects), for the change list
 let busy = false;
 let lastUndo = null;      // { label, changes, added:[{name,start}] } of the last write from this panel
 let lastResult = null;    // text of the last results block (for the drive state)
 
 // ------------------------------------------------------------------ small helpers
-// where the log and the caption files go: the folder set under SETTINGS, else the Desktop
+// where the log and the caption files go: the folder set on Setup › Shot codes › Folders, else the Desktop
 function outDir() {
   const fs = require("fs"), os = require("os");
   const d = String(cfg.outDir || "").trim().replace(/\/+$/, "");
@@ -59,7 +59,7 @@ let diskBuf = null;
 function diskLog(line) {
   try {
     const fs = require("fs"), os = require("os");
-    const path = outDir() + "/ShotCodeOverlay_log.txt";
+    const path = outDir() + "/ShotToolkit_log.txt";
     if (diskBuf === null) { try { diskBuf = String(fs.readFileSync(path, "utf-8") || ""); } catch (e) { diskBuf = ""; } }
     diskBuf += line + "\n";
     fs.writeFileSync(path, diskBuf);
@@ -72,7 +72,7 @@ function log(msg) {
   el.scrollTop = el.scrollHeight;
   diskLog(line);
 }
-function setStatus(msg) { $("status").textContent = msg; log(msg); }
+function setStatus(msg) { $("status").textContent = msg; $("status").setAttribute("title", msg); log(msg); }
 // anything that throws outside a handled path still reaches the log file
 try {
   window.addEventListener("error", (e) => { try { log("Panel error: " + (e && (e.message || (e.error && e.error.message)) || e)); } catch (x) { /* */ } });
@@ -113,6 +113,26 @@ function transact(project, build, label) {
   if (!ok) throw new Error("Premiere rejected the edit: " + label);
 }
 
+// a sequence's identity: its id when Premiere gives one, else its name
+function seqId(seq) {
+  try {
+    const g = seq.guid !== undefined ? seq.guid : seq.sequenceID;
+    if (g !== undefined && g !== null) return String(g.toString ? g.toString() : g);
+  } catch (e) { /* fall back to the name */ }
+  return String(seq.name);
+}
+// The panel's header, queue, tracks and codes belong to the sequence it last read. An action that finds another
+// sequence active refreshes the panel and stops: nothing is written to a sequence the user is not looking at.
+let seqKey = "";
+async function ctxChecked() {
+  const ctx = await getCtx();
+  if (seqKey && seqId(ctx.seq) !== seqKey) {
+    const old = $("seqName").textContent;
+    await refreshSeq();
+    throw new Error('The active sequence is now "' + ctx.seq.name + '" (the panel was showing "' + old + '"). Nothing was changed. Check the panel and press the button again.');
+  }
+  return ctx;
+}
 async function getCtx() {
   const project = await ppro.Project.getActiveProject();
   if (!project) throw new Error("No project is open");
@@ -228,9 +248,10 @@ async function refreshSeq() {
   try {
     const project = await ppro.Project.getActiveProject();
     const seq = project ? await project.getActiveSequence() : null;
-    $("seqName").textContent = seq ? seq.name : (project ? "no active sequence" : "no project open");
-    if (!seq) { $("seqMeta").textContent = "open a sequence, then ↻"; seqMarkers = []; updateViewAll(); return null; }
+    $("seqName").textContent = seq ? seq.name : (project ? "No active sequence" : "No project open");
+    if (!seq) { $("seqMeta").textContent = "Open a sequence, then ↻"; seqMarkers = []; updateViewAll(); return null; }
     const ctx = await getCtx(); ctxCache = ctx;
+    seqKey = seqId(seq);
     await fillTrackSelect(seq);
     const knownCut = cfg.targetSeq ? cfg.targetSeq[seq.name] : undefined;
     if (knownCut === undefined || knownCut === null || knownCut >= trackCount) { try { await autoPickTrack(seq); } catch (e) { log("auto-pick track failed: " + errMsg(e)); } }
@@ -245,38 +266,40 @@ async function refreshSeq() {
     try { await pickPngTrack(ctx, false); } catch (e) { log("overlay track: " + errMsg(e)); }
     updateViewAll(); updateSample(); numberProposal(); renderProposal(); updatePngUi();
     return seq;
-  } catch (e) { $("seqName").textContent = "unavailable"; $("seqMeta").textContent = errMsg(e); return null; }
+  } catch (e) { $("seqName").textContent = "Unavailable"; $("seqMeta").textContent = errMsg(e); return null; }
 }
 let seqRange = null;
 
-// ------------------------------------------------------------------ pages, menu, zoom
+// ------------------------------------------------------------------ pages, tabs, text size
 const PAGE_DEFAULT = "shots";
 function pageEl(name) { return document.getElementById("pg-" + name); }
 // add/remove a class without classList.toggle's second argument (kept simple for UXP)
 function cls(el, name, on) { if (!el) return; if (on) el.classList.add(name); else el.classList.remove(name); }
 function currentPage() { return cfg.page || PAGE_DEFAULT; }
 function showPage(name) {
+  name = canonPage(name);
   if (!pageEl(name)) name = PAGE_DEFAULT;
-  cfg.page = name; saveCfg();
+  const same = cfg.page === name; cfg.page = name; saveCfg();
   for (const p of $$(".page")) cls(p, "hidden", p.getAttribute("data-page") !== name);
   const el = pageEl(name);
   $("pgTitle").textContent = el.getAttribute("data-title");
   $("pgSub").textContent = el.getAttribute("data-sub");
-  $("pgSection").textContent = el.getAttribute("data-sec");
   const sec = el.getAttribute("data-sec");
-  cls($("target"), "hidden", sec === "SETTINGS" || sec === "HELP");
+  cls($("target"), "hidden", sec === "SETUP");
   const verb = el.getAttribute("data-verb");
   cls($("actShared"), "hidden", !verb);
   if (verb) {
-    $("btnAct").textContent = verb;
-    cls($("rowSetColor"), "hidden", name === "multifind" || name === "colours");
+    cls($("rowSetColor"), "hidden", name === "matchlist" || name === "colours");
     if (name === "colours") { const el2 = pageEl(name), v = (c) => el2.querySelector(".f-" + c).value; if (!v("locColor") && !v("spanColor") && !v("inhColor")) colourDefaults(); }
   }
   if (name === "overlays") updatePngUi();
-  for (const it of $$(".mitem")) cls(it, "on", it.getAttribute("data-go") === name);
-  $("results").classList.add("hidden");
-  $("status").textContent = "";
-  closeMenu();
+  renderNav(name);
+  if (!same) {
+    $("results").classList.add("hidden");
+    $("status").textContent = "";
+    try { $("body").scrollTop = 0; } catch (e) { /* not scrollable yet */ }
+  }
+  if (name === "edittext") showEditMode();
   updateViewAll(); updateSample();
   if (verb && !busy) rereadMarkers();
 }
@@ -289,12 +312,52 @@ async function rereadMarkers() {
     updateViewAll(); updateSample();
   } catch (e) { /* no sequence: the target box already says so */ }
 }
-function openMenu() { $("menu").classList.remove("hidden"); $("scrim").classList.remove("hidden"); }
-function closeMenu() { $("menu").classList.add("hidden"); $("scrim").classList.add("hidden"); }
+// four tabs, each with its own row of sub-pages
+const NAV = [
+  { key: "ADD", label: "Add", pages: ["newcodes", "overlays"] },
+  { key: "SHOTS", label: "Shots", pages: ["shots", "captions"] },
+  { key: "BATCH", label: "Batch", pages: ["colours", "cleannames", "edittext", "matchlist", "platenames"] },
+  { key: "SETUP", label: "Setup", pages: ["shotid", "rules", "log", "about"] }
+];
+const lastInTab = {};
+function renderNav(name) {
+  if (!pageEl(name)) name = PAGE_DEFAULT;
+  const tab = NAV.find((t) => t.pages.includes(name)) || NAV[0];
+  lastInTab[tab.key] = name;
+  const tabs = $("tabs"), subs = $("subs");
+  // the nav already shows this page: keep the elements (a rebuild on blur swallows the first click) and only refresh the chip titles
+  if (tabs.firstChild && subs.getAttribute("data-for") === name) {
+    const chips = Array.from(subs.children);
+    tab.pages.filter((pg) => pageEl(pg)).forEach((pg, k) => { const t = pageEl(pg).getAttribute("data-title"); if (chips[k] && chips[k].textContent !== t) chips[k].textContent = t; });
+    return;
+  }
+  subs.setAttribute("data-for", name);
+  tabs.innerHTML = ""; subs.innerHTML = "";
+  tabs.setAttribute("role", "tablist"); subs.setAttribute("role", "tablist");
+  for (const t of NAV) {
+    const d = document.createElement("div");
+    d.className = "tab" + (t === tab ? " on" : ""); d.textContent = t.label; d.setAttribute("role", "tab"); d.setAttribute("aria-selected", String(t === tab));
+    d.addEventListener("click", () => showPage(pageEl(lastInTab[t.key]) ? lastInTab[t.key] : t.pages[0]));
+    tabs.appendChild(d);
+  }
+  for (const pg of tab.pages) {
+    const pe = pageEl(pg); if (!pe) continue;
+    const d = document.createElement("div");
+    d.className = "navchip" + (pg === name ? " on" : ""); d.textContent = pe.getAttribute("data-title"); d.setAttribute("role", "tab"); d.setAttribute("aria-selected", String(pg === name));
+    d.addEventListener("click", () => showPage(pg));
+    subs.appendChild(d);
+  }
+  cls(subs, "hidden", tab.pages.length < 2);
+  // a tall chip row scrolls: keep the active chip in view
+  const on = subs.querySelector(".on"); if (on) subs.scrollTop = Math.max(0, on.offsetTop - subs.offsetTop - 4);
+}
 const REM_PX = 16;       // one rem at 100 %
 let cssSrc = null;       // the style sheet as written, in rem
+const SIZES = [85, 100, 120, 140];   // Small, Normal, Large, Extra large (Setup › About)
 function setZoom(z) {
-  cfg.zoom = Math.max(50, Math.min(175, z)); saveCfg();
+  // any other saved value snaps to the nearest of the four sizes
+  const want = Number(z) || 100;
+  cfg.zoom = SIZES.reduce((best, s) => Math.abs(s - want) < Math.abs(best - want) ? s : best, 100); saveCfg();
   // Premiere's rem is always 16 px, whatever the root font size: the style sheet (and the few inline styles in
   // rem) are rewritten in px for the zoom
   const k = REM_PX * cfg.zoom / 100;
@@ -317,7 +380,7 @@ function setZoom(z) {
     if (!/rem/.test(src)) continue;
     e.setAttribute("data-rem", src); e.setAttribute("style", toPx(src));
   }
-  $("zoomPct").textContent = cfg.zoom + "%";
+  for (const b of $$("#sizeBtns [data-zoom]")) cls(b, "on", Number(b.getAttribute("data-zoom")) === cfg.zoom);
   fitWidth();
 }
 // A narrow panel, or a big zoom on a small one, gets a stacked layout. The width is measured in rem, so the zoom
@@ -343,7 +406,7 @@ function fillColorSelects() {
   }
   buildSwatches();
   for (const s of $$(".fieldsel")) {
-    s.innerHTML = '<option value="">- select -</option>' + Object.keys(Act.FIELDS).map((k) => '<option value="' + k + '">' + Act.FIELDS[k] + "</option>").join("");
+    s.innerHTML = '<option value="">Choose…</option>' + Object.keys(Act.FIELDS).map((k) => '<option value="' + k + '">' + Act.FIELDS[k] + "</option>").join("");
   }
 }
 
@@ -362,7 +425,7 @@ function buildSwatches() {
       d.addEventListener("click", () => { s.value = value; afterColorPick(); });
       box.appendChild(d);
     };
-    mk(first ? first.value : "", first ? first.textContent : "no change", null);
+    mk(first ? first.value : "", first ? first.textContent : "No change", null);
     for (const c of Act.COLORS) mk(String(c.i), c.name, c.hex);
     const nm = document.createElement("span"); nm.className = "swname"; box.appendChild(nm);
     s.parentNode.insertBefore(box, s.nextSibling);
@@ -388,7 +451,14 @@ function colourDefaults() {
 
 // ------------------------------------------------------------------ results block (every page)
 // lines: [{ kind: ok|err|warn|"", text }]; links: [{ label, fn }]
+// the undo link in the sequence strip: there whenever this panel has something it can put back
+function syncUndo() {
+  const l = $("undoLink");
+  cls(l, "hidden", !lastUndo);
+  l.textContent = lastUndo ? "Undo " + String(lastUndo.label).replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase()) : "";
+}
 function showResult(lines, links) {
+  syncUndo();
   $("results").classList.remove("hidden");
   $("resBody").innerHTML = "<ul>" + lines.map((l) => '<li class="' + (l.kind || "") + '">' + esc(l.text) + "</li>").join("") + "</ul>";
   const a = $("resAfter");
@@ -400,68 +470,131 @@ function showResult(lines, links) {
     a.appendChild(s);
   }
   lastResult = lines.map((l) => (l.kind ? l.kind + ": " : "") + l.text);
-  // the results sit under the form: bring them into view
-  try { const b = $("body"); b.scrollTop = b.scrollHeight; } catch (e) { /* no scrolling here */ }
+  // the results sit right after the button that was pressed: bring them into view
+  placeResults();
+  try { $("results").scrollIntoView({ block: "nearest" }); } catch (e) { /* no scrolling here */ }
+}
+// the button pressed last (a run started by the remote control has no click: its page's own action button is used)
+let lastBtn = null;
+document.addEventListener("click", (e) => { const b = e.target && e.target.closest ? e.target.closest(".pill:not(.seg)") : null; if (b) lastBtn = b; }, true);
+function placeResults() {
+  try {
+    const shown = (x) => x && x.isConnected !== false && !x.closest(".hidden") && x.getClientRects().length > 0;
+    let btn = shown(lastBtn) ? lastBtn : null;
+    if (!btn) { const pg = pageEl(currentPage()); btn = pg && pg.getAttribute("data-verb") ? $("btnAct") : (pg ? $$(".pill.primary", pg).pop() : null); }
+    const anchor = btn ? (btn.closest(".go, .frow") || btn) : null;
+    if (anchor && anchor.parentNode && anchor.nextSibling !== $("results")) anchor.parentNode.insertBefore($("results"), anchor.nextSibling);
+  } catch (e) { /* leave the results where they are */ }
 }
 
-// ------------------------------------------------------------------ view all (modal)
-function pageFilterIdx() {
-  const name = currentPage();
-  const el = pageEl(name);
-  if (!el || !el.getAttribute("data-verb")) return seqMarkers.map((_, i) => i);
-  const spec = readSpec(name);
-  return Act.select(seqMarkers, { scope: ["multifind", "turnover", "tidy", "colours"].includes(name) ? "shots" : spec.scope, color: spec.color, range: spec.range });
-}
-function updateViewAll() {
-  const n = pageFilterIdx().length;
-  $("viewAll").textContent = "view all " + n;
-}
-function openViewAll() {
-  const idx = pageFilterIdx();
-  $("modalTitle").textContent = idx.length + " marker(s)" + (pageEl(currentPage()).getAttribute("data-verb") ? " this action looks at" : "");
-  $("modalBody").innerHTML = idx.map((i) => {
-    const m = seqMarkers[i], f = Act.fields(m);
-    const col = (Act.COLORS[m.color] || Act.COLORS[0]).hex;
-    return '<div class="row"><span class="dot" style="background:' + col + '"></span><div style="flex:1;min-width:0"><div class="code">' + esc(m.name || "(no name)") +
-      '</div><div class="note">' + esc(f.desc || m.comments || "") + '</div></div><span class="tc">' + esc(tc(null, m.start)) + "</span></div>";
-  }).join("") || '<div class="hint">No markers.</div>';
-  $("modal").classList.remove("hidden");
-}
+// ------------------------------------------------------------------ change list
+// Kept only because many call sites still call it: the change list under the form replaced the old marker pop-up.
+function updateViewAll() {}
 
 // ------------------------------------------------------------------ bulk marker actions
 // read the form of an action page into an actions.js spec
-function readSpec(name) {
+// Edit text is one page with four modes (findreplace, add, case, replace); each mode name still opens that page in that mode.
+// Names used by earlier builds (in saved settings and old command files) are read as their new names.
+const EDIT_MODES = ["findreplace", "add", "case", "replace"];
+const LEGACY_NAMES = { substitute: "findreplace", multifind: "matchlist", turnover: "platenames", tidy: "cleannames" };
+function editMode() { const m = LEGACY_NAMES[cfg.editMode] || cfg.editMode; return EDIT_MODES.includes(m) ? m : "findreplace"; }
+function canonPage(name) {
+  name = LEGACY_NAMES[name] || name;
+  if (EDIT_MODES.includes(name)) { cfg.editMode = name; return "edittext"; }
+  return name;
+}
+function showEditMode() {
+  for (const m of $$("#pg-edittext .mode")) cls(m, "hidden", m.getAttribute("data-mode") !== editMode());
+  for (const b of $$("#editModes .seg")) cls(b, "on", b.getAttribute("data-mode") === editMode());
+}
+// a field of a batch page: on Edit text, fields inside the active mode win, fields inside other modes are ignored
+function pickField(name, key) {
   const el = pageEl(name);
-  const val = (cls) => { const x = el.querySelector(".f-" + cls); return x ? (x.type === "checkbox" ? x.checked : x.value) : undefined; };
-  const spec = { action: name === "case" ? "case" : name };
+  const inMode = (x) => { for (let p = x.parentNode; p && p !== el; p = p.parentNode) if (p.classList && p.classList.contains("mode")) return p; return null; };
+  for (const x of el.querySelectorAll(".f-" + key)) { const m = inMode(x); if (!m || m.getAttribute("data-mode") === editMode()) return x; }
+  return null;
+}
+// what a batch action is called on screen and in the log: its page title, or on Edit text the active mode button
+function actionTitle(name) {
+  name = canonPage(name);
+  if (name === "edittext") { const b = document.querySelector('#editModes .seg[data-mode="' + editMode() + '"]'); if (b) return b.textContent; }
+  const p = pageEl(name);
+  return p ? p.getAttribute("data-title") : name;
+}
+function readSpec(name) {
+  name = canonPage(name);
+  const el = pageEl(name);
+  const val = (k) => { const x = pickField(name, k); return x ? (x.type === "checkbox" ? x.checked : x.value) : undefined; };
+  const spec = { action: name === "edittext" ? editMode() : name };
   for (const k of ["field", "prefix", "suffix", "to", "value", "find", "list", "addTag", "keepNotes", "locColor", "spanColor", "inhColor"]) { const v = val(k); if (v !== undefined) spec[k] = v; }
   const c = val("color"); spec.color = c === undefined ? "all" : c;
-  spec.setColor = name === "multifind" ? val("setColor") : name === "colours" ? "" : $("actSetColor").value;
+  spec.setColor = name === "matchlist" ? val("setColor") : name === "colours" ? "" : $("actSetColor").value;
   spec.range = $("actRange").checked ? seqRange : null;
   if ($("actRange").checked && !seqRange) spec.rangeMissing = true;
   return spec;
 }
 // the action button is a div (Premiere repaints real buttons): "disabled" is a flag + a class
 function setActOff(off) { const b = $("btnAct"); b.disabled = !!off; cls(b, "dis", !!off); }
+// The change list: every marker the action would change, one row each, with a tick box to leave a marker out.
+let chgSkip = new Set(), chgKey = "", chgLast = null;
+function chgId(c) { const m = seqMarkers[c.i]; return (m ? m.start.toFixed(3) : "") + "|" + (Act.isLocator(m || {}) ? "L" : "S") + "|" + c.before.name; }
+function chgText(c) {
+  const b = c.before, a = c.after, one = (t) => String(t || "").split("\n")[0];
+  if (a.name !== b.name) return [b.name || "(no name)", a.name || "(no name)"];
+  if (a.comments !== b.comments) return [one(b.comments) || "(no comments)", one(a.comments) || "(empty)"];
+  return [Act.colorName(b.color), Act.colorName(a.color)];
+}
+function chgCount(r) { return r.changes.filter((c) => !chgSkip.has(chgId(c))).length; }
+function chgButton(r) { const n = r.errors.length ? 0 : chgCount(r); $("btnAct").textContent = "Change " + n + " marker" + (n === 1 ? "" : "s"); setActOff(n === 0); }
+const chgKeyOf = (name, spec) => name + "|" + JSON.stringify(spec);
 function updateSample() {
   const name = currentPage();
   const el = pageEl(name);
   if (!el || !el.getAttribute("data-verb")) return;
-  if (name === "multifind") $("mfCount").textContent = "total of " + Act.parseList(el.querySelector(".f-list").value).length;
   const spec = readSpec(name);
   const r = Act.plan(seqMarkers, spec);
+  if (name === "matchlist") $("mfCount").textContent = "Codes listed: " + Act.parseList(el.querySelector(".f-list").value).length + (r.ignored.length ? " · " + r.ignored.length + " line(s) with no shot code" : "");
+  chgLast = r;
+  const key = chgKeyOf(name, spec);
+  if (key !== chgKey) { chgKey = key; chgSkip = new Set(); }
+  // the hidden first-change spans feed the remote-control state
   const b = $("sampBefore"), a = $("sampAfter");
-  if (r.errors.length) { b.textContent = "–"; a.textContent = r.errors[0]; a.className = "v none"; $("sampCount").textContent = ""; setActOff(true); }
-  // the button stays live: the run reads the sequence again, so a stale sample never blocks it
-  else if (!r.sample) { b.textContent = "–"; a.textContent = "nothing would change (↻ if you changed markers in Premiere)"; a.className = "v none"; $("sampCount").textContent = (r.notFound.length ? r.notFound.length + " not found" : ""); setActOff(false); }
+  if (r.errors.length) { b.textContent = "–"; a.textContent = r.errors[0]; }
+  else if (!r.sample) { b.textContent = "–"; a.textContent = "Nothing would change"; }
+  else { b.textContent = '"' + r.sample.before + '"'; a.textContent = '"' + r.sample.after + '"'; }
+  const list = $("chgList");
+  list.innerHTML = "";
+  const hintRow = (t) => { const d = document.createElement("div"); d.className = "hint pad"; d.textContent = t; list.appendChild(d); };
+  if (r.errors.length) hintRow(r.errors[0]);
+  else if (!r.changes.length) hintRow("Nothing would change.");
   else {
-    b.textContent = '"' + r.sample.before + '"'; a.textContent = '"' + r.sample.after + '"'; a.className = "v";
-    $("sampCount").textContent = r.changes.length + " marker(s) will change" + (r.notFound.length ? " · " + r.notFound.length + " not found" : "") + (r.dupes.length ? " · " + r.dupes.length + " code(s) on more than one marker" : "");
-    setActOff(false);
+    for (const c of r.changes.slice(0, 300)) {
+      const id = chgId(c), t = chgText(c);
+      const row = document.createElement("div");
+      row.className = "row" + (chgSkip.has(id) ? " off" : "");
+      const cb = document.createElement("input");
+      cb.type = "checkbox"; cb.checked = !chgSkip.has(id); cb.setAttribute("data-id", id);
+      cb.addEventListener("change", () => {
+        if (cb.checked) chgSkip.delete(id); else chgSkip.add(id);
+        cls(row, "off", !cb.checked);
+        chgButton(r);
+      });
+      const dot = document.createElement("span");
+      dot.className = "dot"; dot.style.background = (Act.COLORS[c.before.color] || Act.COLORS[0]).hex;
+      const txt = document.createElement("span");
+      txt.className = "code"; txt.textContent = t[0] + " → " + t[1]; txt.setAttribute("title", t[0] + " → " + t[1]);
+      row.appendChild(cb); row.appendChild(dot); row.appendChild(txt);
+      list.appendChild(row);
+    }
+    if (r.changes.length > 300) hintRow("… and " + (r.changes.length - 300) + " more, all included");
   }
+  $("sampCount").textContent = [r.errors.length || !r.notFound.length ? "" : r.notFound.length + " not found", r.errors.length || !r.dupes.length ? "" : r.dupes.length + " code(s) on more than one marker"].filter(Boolean).join(" · ");
   if (spec.rangeMissing) $("sampCount").textContent = "No In and Out on the sequence: set them, then ↻";
+  chgButton(r);
   syncSwatches();
-  updateViewAll();
+}
+for (const [id, all] of [["chgAll", true], ["chgNone", false]]) {
+  $(id).addEventListener("click", () => { chgSkip = new Set(all || !chgLast ? [] : chgLast.changes.map(chgId)); updateSample(); });
 }
 
 // write planned changes; returns how many were applied. Markers are matched again right now by time + text,
@@ -473,7 +606,8 @@ async function applyChanges(ctx, changes, label) {
   for (const c of changes) {
     const at = seqMarkers[c.i];
     const want = c.before;
-    const hit = live.find((m) => !used.has(m) && Math.abs(m.start - (at ? at.start : m.start)) < 1e-3 && m.name === want.name && m.comments === want.comments);
+    // same start, same kind (a spanner and its locator can share name and comments), same text
+    const hit = live.find((m) => !used.has(m) && Math.abs(m.start - (at ? at.start : m.start)) < 1e-3 && (!at || Act.isLocator(m) === Act.isLocator(at)) && m.name === want.name && m.comments === want.comments);
     if (!hit) { missed.push(c); continue; }
     used.add(hit); todo.push({ c, m: hit });
   }
@@ -491,38 +625,38 @@ async function applyChanges(ctx, changes, label) {
 }
 
 async function runAction(nameArg) {
-  const name = nameArg || currentPage();
-  return withBusy(name, async () => {
-    const ctx = await getCtx(); ctxCache = ctx;
+  const name = canonPage(nameArg || currentPage());
+  const title = actionTitle(name);
+  return withBusy(title, async () => {
+    const ctx = await ctxChecked(); ctxCache = ctx;
     seqMarkers = await readMarkers(ctx.seq);
     seqRange = await inOut(ctx.seq);
     const spec = readSpec(name);
     if (spec.rangeMissing) throw new Error("Set an In and an Out point on the sequence first");
     const r = Act.plan(seqMarkers, spec);
     if (r.errors.length) throw new Error(r.errors.join("; "));
-    const verb = pageEl(name).getAttribute("data-verb");
+    // markers the user unticked in the change list stay as they are (only when the form still says what the list was built from)
+    if (chgKey === chgKeyOf(name, spec)) r.changes = r.changes.filter((c) => !chgSkip.has(chgId(c)));
     if (!r.changes.length) {
-      showResult([{ kind: "warn", text: "Nothing to change." }].concat(r.notFound.length ? [{ kind: "warn", text: "Not found (" + r.notFound.length + "): " + r.notFound.join(", ") }] : []),
-        [{ label: "reset form", fn: () => resetForm(name) }]);
-      setStatus(name + ": nothing to change");
+      showResult([{ kind: "warn", text: "Nothing to change." }].concat(r.notFound.length ? [{ kind: "warn", text: "Not found (" + r.notFound.length + "): " + r.notFound.join(", ") }] : []).concat(r.ignored.length ? [{ kind: "warn", text: "No shot code on these lines: " + r.ignored.join(", ") }] : []),
+        []);
+      setStatus(title + ": nothing to change");
       return;
     }
-    const { applied, missed } = await applyChanges(ctx, r.changes, pageEl(name).getAttribute("data-title"));
-    const done = r.changes.filter((c) => !missed.includes(c));
-    lastUndo = { label: pageEl(name).getAttribute("data-title"), changes: done, page: name };
-    const lines = [{ kind: "ok", text: "Success! " + applied + " marker(s) updated." }];
+    const { applied, missed } = await applyChanges(ctx, r.changes, title);
+    // each change remembers where its marker was and what kind it was: the undo finds it again by that
+    const done = r.changes.filter((c) => !missed.includes(c)).map((c) => Object.assign({}, c, { start: seqMarkers[c.i].start, loc: Act.isLocator(seqMarkers[c.i]) }));
+    lastUndo = { label: title, changes: done, page: name, seqKey: seqId(ctx.seq), seqName: ctx.seq.name };
+    const lines = [{ kind: "ok", text: "Done: " + applied + " marker(s) updated." }];
     for (const c of done.slice(0, 4)) lines.push({ kind: "", text: (c.before.name || "(no name)").replace(/\s+/g, " ").slice(0, 48) + "  →  " + (c.after.name !== c.before.name ? (c.after.name || "").replace(/\s+/g, " ").slice(0, 48) : c.after.color !== c.before.color ? Act.colorName(c.after.color) : "comments changed") });
     if (done.length > 4) lines.push({ kind: "", text: "… and " + (done.length - 4) + " more (see the log)" });
     if (missed.length) lines.push({ kind: "warn", text: missed.length + " marker(s) changed since the read and were left alone: ↻ and run again" });
     if (r.notFound.length) lines.push({ kind: "warn", text: "Not found (" + r.notFound.length + "): " + r.notFound.join(", ") });
     if (r.dupes.length) lines.push({ kind: "warn", text: "On more than one marker: " + r.dupes.join(", ") });
-    showResult(lines, [
-      { label: verb + " more", fn: () => { clearOptions(name); $("results").classList.add("hidden"); } },
-      { label: "undo", fn: () => undoLast() },
-      { label: "reset form", fn: () => resetForm(name) },
-    ]);
+    if (r.ignored.length) lines.push({ kind: "warn", text: "No shot code on these lines: " + r.ignored.join(", ") });
+    showResult(lines, [{ label: "Undo this", fn: () => undoLast() }]);
     for (const c of done) log("  " + (c.before.name || "(no name)").replace(/\s+/g, " ").slice(0, 70) + "  ->  " + c.after.name.replace(/\s+/g, " ").slice(0, 70) + (c.after.color !== c.before.color ? " [" + Act.colorName(c.after.color) + "]" : ""));
-    setStatus(pageEl(name).getAttribute("data-title") + ": " + applied + " marker(s) updated. Edit › Undo in Premiere or the undo link puts them back.");
+    setStatus(title + ": " + applied + " marker(s) updated. Edit › Undo in Premiere or the undo link puts them back.");
     seqMarkers = await readMarkers(ctx.seq);
     updateSample();
   });
@@ -532,34 +666,41 @@ async function undoLast() {
   if (!lastUndo) { setStatus("Nothing to undo from this panel"); return; }
   return withBusy("undo", async () => {
     const ctx = await getCtx(); ctxCache = ctx;
-    seqMarkers = await readMarkers(ctx.seq);
     const u = lastUndo;
+    // the undo belongs to the sequence the action ran on: on another one it would edit the wrong markers
+    if (u.seqKey && u.seqKey !== seqId(ctx.seq)) { setStatus('The last action was on "' + u.seqName + '". Make that sequence active to undo it.'); return; }
+    seqMarkers = await readMarkers(ctx.seq);
     let undone = 0, missed = 0, removed = 0;
     if (u.changes && u.changes.length) {
-      // match by text now (the markers carry the "after" text), not by the old index
-      const inv = Act.invert(u.changes).map((c) => {
-        const i = seqMarkers.findIndex((m) => m.name === c.before.name && m.comments === c.before.comments);
-        return Object.assign({}, c, { i });
-      }).filter((c) => c.i >= 0);
+      // find each marker again by start time, kind and the text the action left on it; a marker is never used twice
+      const inv = Act.undoMatches(seqMarkers, u.changes);
       missed += u.changes.length - inv.length;
       const r = await applyChanges(ctx, inv, "undo " + u.label);
       undone += r.applied; missed += r.missed.length;
     }
     if (u.added && u.added.length) {
       const live = await readMarkers(ctx.seq);
-      const kill = live.filter((m) => u.added.some((a) => a.name === m.name && Math.abs(a.start - m.start) < 1e-3));
+      const claimed = new Set();
+      const kill = [];
+      for (const a of u.added) {
+        const m = live.find((x) => !claimed.has(x) && x.name === a.name && Math.abs(a.start - x.start) < 1e-3 && (a.loc === undefined || Act.isLocator(x) === !!a.loc));
+        if (m) { claimed.add(m); kill.push(m); }
+      }
       if (kill.length) {
         transact(ctx.project, () => kill.map((m) => live.markersObj.createRemoveMarkerAction(m.mk)), "undo " + u.label + " (remove " + kill.length + ")");
         removed = kill.length;
       }
       missed += u.added.length - kill.length;
     }
-    let pngOff = 0;
+    let pngOff = 0, pngWhy = "";
     if (u.overlays && u.overlays.placed && u.overlays.placed.length) {
-      const on = await readClips(ctx.seq, u.overlays.track);
-      const kill = on.filter((c) => u.overlays.placed.some((p) => p.name === c.name && Math.abs(p.start - c.start) < 1e-3));
-      if (kill.length) pngOff = await removeTrackClips(ctx, kill.map((c) => c.ti), "undo " + u.label + " (remove " + kill.length + " PNG overlays)");
-      missed += u.overlays.placed.length - kill.length;
+      // the markers are already back: a failure here must say so, not stop half way
+      try {
+        const on = await readClips(ctx.seq, u.overlays.track);
+        const kill = on.filter((c) => u.overlays.placed.some((p) => p.name === c.name && Math.abs(p.start - c.start) < 1e-3));
+        if (kill.length) pngOff = await removeTrackClips(ctx, kill.map((c) => c.ti), "undo " + u.label + " (remove " + kill.length + " PNG overlays)");
+        missed += u.overlays.placed.length - kill.length;
+      } catch (e) { pngWhy = errMsg(e); log("Undo: PNG overlays not removed: " + pngWhy); }
     }
     lastUndo = null;
     const parts = [];
@@ -568,14 +709,16 @@ async function undoLast() {
     if (pngOff) parts.push(pngOff + " PNG overlay(s) taken off V" + (u.overlays.track + 1));
     showResult([{ kind: "ok", text: "Undone: " + (parts.join(", ") || "nothing to put back") + "." }]
       .concat(pngOff ? [{ kind: "", text: "The PNG files and their bin items were left where they are." }] : [])
-      .concat(missed ? [{ kind: "warn", text: missed + " could not be matched (edited since?)" }] : []),
-      [{ label: "reset form", fn: () => resetForm(currentPage()) }]);
+      .concat(pngWhy ? [{ kind: "warn", text: "Markers are back, but the PNG overlays could not be removed: " + pngWhy }] : [])
+      .concat(missed ? [{ kind: "warn", text: missed + " could not be matched and were left as they are" }] : []),
+      []);
     setStatus("Undo " + u.label + ": " + (parts.join(", ") || "nothing") + (missed ? ", " + missed + " not matched" : ""));
     await refreshSeq();
   });
 }
 
 function clearOptions(name) {
+  name = canonPage(name);
   const el = pageEl(name);
   for (const x of el.querySelectorAll("input[type=text], textarea")) x.value = "";
   for (const x of el.querySelectorAll("input[type=checkbox]")) x.checked = false;
@@ -584,7 +727,6 @@ function clearOptions(name) {
   if (name === "colours") colourDefaults();
   updateSample();
 }
-async function resetForm(name) { if (pageEl(name).getAttribute("data-verb")) clearOptions(name); $("results").classList.add("hidden"); await refreshSeq(); }
 
 // ------------------------------------------------------------------ shot list (scan) + captions
 async function computeJobs(ctx) {
@@ -610,7 +752,7 @@ function renderPlan() {
 }
 async function scan() {
   return withBusy("Scan", async () => {
-    const ctx = await getCtx(); ctxCache = ctx;
+    const ctx = await ctxChecked(); ctxCache = ctx;
     await fillTrackSelect(ctx.seq);
     const { p, clips, markers } = await computeJobs(ctx);
     plan = p; renderPlan();
@@ -621,7 +763,7 @@ async function scan() {
     if (flagged) lines.push({ kind: "warn", text: flagged + " to check (marked in the list)." });
     if (locOnly) lines.push({ kind: "", text: locOnly + " have a locator but no spanner: their length is the clip under the locator." });
     if (lost.length) lines.push({ kind: "warn", text: lost.length + " coded marker(s) left out of the captions: " + lost.map((s) => s.what.replace(/^marker /, "")).join(", ") });
-    showResult(lines, [{ label: "export captions", fn: () => { showPage("captions"); } }]);
+    showResult(lines, [{ label: "Export captions", fn: () => { showPage("captions"); } }]);
     setStatus("Found " + p.jobs.length + " shot codes on " + clips.length + " clips + " + markers.length + " markers: " + p.jobs.filter((j) => j.state === "dup").length + " duplicate span, " + p.skipped.length + " skipped.");
     if (lost.length) log("Not in the captions (" + lost.length + "): " + lost.map((s) => s.what.replace(/^marker /, "") + " (" + s.why + ")").join("; "));
   });
@@ -638,10 +780,17 @@ async function writeFileSmart(filename, text, types) {
   await file.write(text);
   return { where: file.nativePath || ("plugin data folder/" + filename) };
 }
+// Writes a new file: a name that is already taken gets " 2", " 3"… before the extension, so an earlier export is never replaced.
 async function writeToDesktop(filename, text) {
   const fs = require("fs"), os = require("os");
+  const taken = (path) => { try { fs.readFileSync(path); return true; } catch (e) { return false; } };
+  const dot = filename.lastIndexOf("."), stem = dot > 0 ? filename.slice(0, dot) : filename, ext = dot > 0 ? filename.slice(dot) : "";
   for (const d of [outDir(), os.homedir() + "/Desktop"]) {
-    try { fs.writeFileSync(d + "/" + filename, text); return d + "/" + filename; } catch (e) { /* next folder */ }
+    try {
+      let name = filename;
+      for (let n = 2; taken(d + "/" + name) && n < 100; n++) name = stem + " " + n + ext;
+      fs.writeFileSync(d + "/" + name, text); return d + "/" + name;
+    } catch (e) { /* next folder */ }
   }
   const res = await writeFileSmart(filename, text, ["srt"]);
   if (res.cancelled) throw new Error("Save cancelled");
@@ -649,12 +798,13 @@ async function writeToDesktop(filename, text) {
 }
 async function exportSrt() {
   return withBusy("Export captions", async () => {
-    const ctx = await getCtx(); ctxCache = ctx;
+    const ctx = await ctxChecked(); ctxCache = ctx;
     const { p } = await computeJobs(ctx);
     plan = p; renderPlan();
     if (!p.jobs.length) throw new Error("No shot codes found to export");
     const r = Core.toSRT(p.jobs, ctx.fps, ctx.df);
-    const seqName = String($("seqName").textContent || "sequence").replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 60);
+    // named after the sequence that was just read, keeping letters of any script (only characters a file name cannot hold go)
+    const seqName = Core.safeName(ctx.seq.name || "sequence").slice(0, 60) || "sequence";
     const where = await writeToDesktop("ShotCodes_" + seqName + ".srt", r.text);
     const lines = [{ kind: "ok", text: "Wrote " + r.count + " captions to " + where }];
     if (r.trimmed.length) lines.push({ kind: "warn", text: r.trimmed.length + " shortened so they do not overlap the next shot" });
@@ -708,22 +858,21 @@ function chkText(inputId, text) {
   for (let n = lab.lastChild; n; n = n.previousSibling) if (n.nodeType === 3) { if (n.nodeValue !== text) n.nodeValue = text; return; }
   lab.appendChild(document.createTextNode(text));
 }
-// everything on screen that names the code format: the chips, the labels, which rows show
+// everything on screen that names the code format: the parts line, the labels, which rows show
 function updateFormatUi() {
   const f = Core.getFormat(), L = tagLabel();
-  const chips = ['<span class="chip fixed">' + esc(f.prefix) + "</span>"];
-  if (f.ep) chips.push('<span class="chip">episode</span>');
-  if (f.tag) chips.push('<span class="chip">' + esc(L) + "</span>");
-  chips.push('<span class="chip">shot</span>');
-  $("fmtChips").innerHTML = chips.join("_");
+  const parts = [f.prefix];
+  if (f.ep) parts.push("episode");
+  if (f.tag) parts.push(L);
+  parts.push("number");
+  $("fmtChips").textContent = "Parts: " + parts.join(" · ");
   cls($("rowEp"), "hidden", !f.ep);
   for (const id of ["rowTagLabel", "rowDefTag", "rowNeighbour", "rowScope"]) cls($(id), "hidden", !f.tag);
-  $("lblDefTag").textContent = L + " when nothing else gives one";
-  chkText("tagNeighbour", "use the " + L + " of the shot before it");
-  chkText("chkScope", "one count for all shots (not one per " + L + ")");
-  $("mRules").textContent = L + " rules";
+  $("lblDefTag").textContent = L.charAt(0).toUpperCase() + L.slice(1) + " when nothing else gives one";
+  chkText("tagNeighbour", "Use the " + L + " of the shot before it");
+  chkText("chkScope", "One count for all shots (not one per " + L + ")");
   const pr = pageEl("rules");
-  pr.setAttribute("data-title", L + " rules"); pr.setAttribute("data-sub", "the " + L + ", read from the clip name");
+  pr.setAttribute("data-title", L.charAt(0).toUpperCase() + L.slice(1) + " rules"); pr.setAttribute("data-sub", "The " + L + ", read from the clip name");
   if (currentPage() === "rules") { $("pgTitle").textContent = pr.getAttribute("data-title"); $("pgSub").textContent = pr.getAttribute("data-sub"); }
   $("pngFolderHint").textContent = "PNGs are written to <folder>/" + (f.ep ? "<episode>/" : "") + "Shot ID Images/<sequence> <date>/ and imported from there into the bin (the bin the track's PNGs already live in, if there is one).";
 }
@@ -757,12 +906,13 @@ async function refreshUsed(ctx, markersArg) {
   const markers = markersArg || await readMarkers(ctx.seq);
   const texts = [];
   for (const m of markers) texts.push(m.name, m.comments);
+  rebuildUsed();   // the kept list, read with the code layout in force now
   usedBase = Core.usedCodeSet(texts, usedExtra);
   // cut order of the codes already in the sequence (for slot-in numbering)
   seqTimeline = [];
   for (const m of markers) { const c = Core.findShotCode(m.name, m.comments); if (c) seqTimeline.push({ code: c, start: m.start }); }
   // the Episode box follows the sequence, so a number left over from another cut is never used by mistake
-  const seqName = $("seqName").textContent;
+  const seqName = ctx.seq.name;
   const ep = detectEpisode(markers, seqName);
   seqEpisode = ep;
   if (ep && (cfg.epSeq !== seqName || !$("numEp").value.trim())) {
@@ -788,7 +938,7 @@ function numberProposal() {
   const probe = slot ? Core.allocateSlots([{ tag: probeTag, start: at }], opts) : Core.allocate([{ tag: probeTag }], opts);
   const first = active.find((r) => r.finalCode);
   const ready = !f.ep || !!cfg.ep;
-  $("numSample").textContent = first ? first.finalCode : (ready ? (probe[0].finalCode || "no free number here") + (slot ? "  · for a shot at the playhead" : "") : "type the episode");
+  $("numSample").textContent = first ? first.finalCode : (ready ? (probe[0].finalCode || "No free number here") + (slot ? "  · for a shot at the playhead" : "") : "Type the episode");
   $("idSample").textContent = Core.formatCode(cfg.ep || "101", cfg.defTag || sampleTag(), cfg.numStart || 10, cfg.numPad);
   const info = (active.length ? items.info : probe.info) || {};
   const epKey = f.ep ? cfg.ep : "";
@@ -805,6 +955,11 @@ function numberProposal() {
     else if (cfg.numCont && info.scope === "camera") txt += "Each " + L + " continues after its own highest number.";
     else txt += "Starting at " + cfg.numStart + ", skipping taken numbers.";
   } else if (ready) txt = "No codes found yet: starting at " + cfg.numStart + ".";
+  // the digits setting against the codes already in the cut: new codes in another width read as different numbers downstream
+  const seen = slot ? info.width : digits, pad = Number(cfg.numPad);
+  const clash = !!(ready && seen && pad && (slot ? pad > seen : pad !== seen));
+  if (clash) txt += " Check: the codes in this sequence have " + seen + " digits, but Setup › Shot codes is set to " + pad + ".";
+  cls($("numInfo"), "warnc", clash);
   $("numInfo").textContent = txt;
 }
 const STATE_TEXT = { ok: "new", "needs-tag": "no tag", dup: "TAKEN", "num-taken": "NUMBER TAKEN", "bad-code": "bad code", "no-room": "NO ROOM" };
@@ -813,40 +968,66 @@ const rowNotes = (r) => Core.markerNotes("", r.note || "");
 // the colour a new marker of this row gets (null = Premiere's default)
 const rowColor = (r, kind) => { const v = kind === "locator" ? cfg.colLoc : (Act.isInHouse({ name: "", comments: r.note || "" }) ? cfg.colInh : cfg.colSpan); return v === "" || v === undefined || v === null ? null : Number(v); };
 const hexOf = (i) => (i === null || !Act.COLORS[i]) ? "#3fcf6b" : Act.COLORS[i].hex;
+const rowTagText = (r) => r.state === "needs-tag" ? "no " + missingWhat() : (STATE_TEXT[r.state] || (r.already ? "has " + r.already : ""));
+// after a field edit only the cells that depend on it change: the box being typed in is never replaced, so it keeps focus
+function updateProposalCells() {
+  const rows = $$("#prop .qrow");
+  if (rows.length !== proposal.length) { renderProposal(); return; }
+  proposal.forEach((r, i) => {
+    const row = rows[i];
+    cls(row, "off", !r.include);
+    const tag = row.querySelector(".tag"); if (tag) { tag.className = "tag " + (r.state || ""); tag.textContent = rowTagText(r); }
+    const code = row.querySelector(".code"); if (code) code.textContent = r.finalCode || "";
+    const dots = $$(".kdot", row); let k = 0;
+    if (cfg.mkSpan && dots[k]) dots[k++].style.background = hexOf(rowColor(r, "spanner"));
+    if (cfg.mkLoc && dots[k]) dots[k++].style.background = hexOf(rowColor(r, "locator"));
+    const tg = row.querySelector(".tagin"); if (tg && document.activeElement !== tg && tg.value !== (r.tag || "")) tg.value = r.tag || "";
+  });
+}
 function renderProposal() {
   const el = $("prop");
-  if (!proposal.length) { el.innerHTML = '<div class="hint" style="padding:0.5rem">Nothing queued. Park on a shot and press "clip at playhead".</div>'; return; }
+  if (!proposal.length) { el.innerHTML = '<div class="hint" style="padding:0.5rem">Nothing queued. Park on a shot and press "Clip at playhead".</div>'; return; }
   el.innerHTML = proposal.map((r, i) =>
     '<div class="qrow' + (r.include ? "" : " off") + '"><div class="l1"><input type="checkbox" data-i="' + i + '" data-k="inc"' + (r.include ? " checked" : "") + '>' +
     (cfg.fmtTag ? '<input class="tagin" type="text" data-i="' + i + '" data-k="tag" value="' + esc(r.tag || "") + '" placeholder="' + esc(cfg.defTag || tagLabel()) + '">' : "") +
-    '<span class="tag ' + (r.state || "") + '">' + esc(r.state === "needs-tag" ? "no " + missingWhat() : (STATE_TEXT[r.state] || "")) + '</span>' +
+    '<span class="tag ' + (r.state || "") + '">' + esc(rowTagText(r)) + '</span>' +
     '<div class="code">' + esc(r.finalCode || "") + '</div>' +
-    (cfg.mkSpan ? '<span class="kdot" title="spanner" style="background:' + hexOf(rowColor(r, "spanner")) + '"></span>' : "") +
-    (cfg.mkLoc ? '<span class="kdot" title="locator" style="background:' + hexOf(rowColor(r, "locator")) + '"></span>' : "") +
+    (cfg.mkSpan ? '<span class="kdot" title="Spanner" style="background:' + hexOf(rowColor(r, "spanner")) + '"></span>' : "") +
+    (cfg.mkLoc ? '<span class="kdot" title="Locator" style="background:' + hexOf(rowColor(r, "locator")) + '"></span>' : "") +
     '<span class="tc">' + esc(tc(null, r.start)) + '</span></div>' +
-    '<input class="notein" type="text" data-i="' + i + '" data-k="note" value="' + esc(String(r.note || "").replace(/\s*\n\s*/g, "  ")) + '" placeholder="notes and #hashtags (' + esc(r.origin) + ')"></div>').join("");
+    '<input class="notein" type="text" data-i="' + i + '" data-k="note" value="' + esc(String(r.note || "").replace(/\s*\n\s*/g, "  ")) + '" placeholder="Notes and #hashtags (' + esc(r.origin) + ')"></div>').join("");
   for (const inp of el.querySelectorAll("input")) {
     inp.addEventListener("change", () => {
       const r = proposal[Number(inp.getAttribute("data-i"))];
       if (!r) return;
       const k = inp.getAttribute("data-k");
       if (k === "inc") r.include = inp.checked; else if (k === "note") r.note = inp.value.trim(); else r.tag = Core.cleanTag(inp.value);
-      numberProposal(); renderProposal();
+      numberProposal(); updateProposalCells();
     });
   }
 }
 // rows: [{ start, end, startTicks, endTicks, sourceName, clipName, tag, preset, note, origin, rename }]
 async function queueRows(ctx, rows) {
   ctxCache = ctx;
-  await refreshUsed(ctx);
+  const marks = await refreshUsed(ctx);
   const rules = Core.parseRules(cfg.rules);
   let added = 0, skipped = 0;
+  const coded = [];
   for (const r of rows) {
     if (proposal.some((q) => Math.abs(q.start - r.start) < 1e-3 && Math.abs(q.end - r.end) < 1e-3)) { skipped++; continue; }
+    // a clip whose span already carries a coded marker is queued unticked: a second code on one shot is rarely wanted
+    const has = r.rename ? null : marks.find((m) => {
+      if (!(m.duration > 0) || !Core.findShotCode(m.name, m.comments)) return false;
+      const ov = Math.min(m.start + m.duration, r.end) - Math.max(m.start, r.start);
+      return ov >= 0.5 * Math.min(m.duration, r.end - r.start);
+    });
+    const already = has ? Core.findShotCode(has.name, has.comments) : "";
+    if (has) coded.push(already);
     proposal.push({
+      seqKey, already,
       start: r.start, end: r.end, startTicks: r.startTicks || null, endTicks: r.endTicks || null,
       sourceName: r.sourceName || "", tag: Core.cleanTag(r.tag || Core.tagFromName(rules, r.sourceName, r.clipName) || neighbourTag(r.start)),
-      preset: r.preset || "", note: r.note || "", origin: r.origin, rename: r.rename || null, include: true, finalCode: "", state: "",
+      preset: r.preset || "", note: r.note || "", origin: r.origin, rename: r.rename || null, include: !has, finalCode: "", state: "",
       locAt: (typeof r.locAt === "number" && r.locAt >= r.start && r.locAt < r.end) ? r.locAt : null, locAtTicks: r.locAtTicks || null, clipName: r.clipName || "",
     });
     added++;
@@ -855,7 +1036,7 @@ async function queueRows(ctx, rows) {
   numberProposal(); renderProposal();
   const noTag = proposal.filter((r) => r.include && r.state === "needs-tag").length;
   const bad = proposal.filter((r) => r.include && ["dup", "num-taken", "bad-code", "no-room"].includes(r.state)).length;
-  setStatus("Queued " + added + " shot(s)" + (skipped ? ", " + skipped + " already in the list" : "") + (noTag ? ". " + noTag + " need " + (missingWhat() === "episode" ? "the episode: type it under MAKE" : "a " + tagLabel() + ": type it in the row") : "") + (bad ? ". " + bad + " in red need a look" : "") + ".");
+  setStatus("Queued " + added + " shot(s)" + (skipped ? ", " + skipped + " already in the list" : "") + (coded.length ? ". " + coded.length + " already have a shot code (" + coded.slice(0, 3).join(", ") + (coded.length > 3 ? ", …" : "") + "): left unticked, tick a row to add another" : "") + (noTag ? ". " + noTag + " need " + (missingWhat() === "episode" ? "the episode: type it on Add › New shots" : "a " + tagLabel() + ": type it in the row") : "") + (bad ? ". " + bad + " in red need a look" : "") + ".");
 }
 async function clipAtPlayhead(ctx) {
   const at = await ctx.seq.getPlayerPosition();
@@ -867,7 +1048,7 @@ async function clipAtPlayhead(ctx) {
 }
 async function fromSelection() {
   return withBusy("Selected clips", async () => {
-    const ctx = await getCtx();
+    const ctx = await ctxChecked();
     const sel = await ctx.seq.getSelection();
     const items = (sel && typeof sel.getTrackItems === "function") ? await sel.getTrackItems() : [];
     if (!items.length) throw new Error("Select one or more clips on the timeline first");
@@ -876,22 +1057,24 @@ async function fromSelection() {
       const st = await safe(() => ti.getStartTime()), en = await safe(() => ti.getEndTime());
       if (!st || !en) continue;
       const pi = await safe(() => ti.getProjectItem());
+      const clipName = (await safe(() => ti.getName())) || "";
+      if (Core.overlayCode(clipName)) continue;   // a shot ID PNG is not a shot to give a code to
       rows.push({ start: secs(st), end: secs(en), startTicks: ticksOf(st), endTicks: ticksOf(en),
-        sourceName: (pi && pi.name) || "", clipName: (await safe(() => ti.getName())) || "", origin: "selected clip" });
+        sourceName: (pi && pi.name) || "", clipName, origin: "selected clip" });
     }
     await queueRows(ctx, rows);
   });
 }
 async function fromHere() {
   return withBusy("Clip at playhead", async () => {
-    const ctx = await getCtx();
+    const ctx = await ctxChecked();
     const { c, pos, posTicks } = await clipAtPlayhead(ctx);
     await queueRows(ctx, [{ start: c.start, end: c.end, startTicks: c.startTicks, endTicks: c.endTicks, sourceName: c.source, clipName: c.name, origin: "playhead clip", locAt: pos, locAtTicks: posTicks }]);
   });
 }
 async function fromRange() {
   return withBusy("In–Out", async () => {
-    const ctx = await getCtx();
+    const ctx = await ctxChecked();
     const iT = await ctx.seq.getInPoint(), oT = await ctx.seq.getOutPoint();
     const i0 = secs(iT), o0 = secs(oT);
     if (i0 === null || o0 === null || o0 <= i0) throw new Error("Set an In and an Out point on the sequence first");
@@ -901,7 +1084,7 @@ async function fromRange() {
 }
 async function fromUncodedMarkers() {
   return withBusy("Markers with no code", async () => {
-    const ctx = await getCtx();
+    const ctx = await ctxChecked();
     const markers = await readMarkers(ctx.seq);
     const clips = await readClips(ctx.seq, cfg.target);
     const rows = [];
@@ -921,7 +1104,7 @@ async function fromUncodedMarkers() {
 }
 async function fromCsv(pathArg) {
   return withBusy("Import CSV", async () => {
-    const ctx = await getCtx();
+    const ctx = await ctxChecked();
     let f, text;
     if (typeof pathArg === "string") { text = require("fs").readFileSync(pathArg, "utf-8"); f = { name: pathArg.split("/").pop() }; }
     else {
@@ -947,17 +1130,46 @@ async function fromCsv(pathArg) {
     if (said.length) setStatus($("status").textContent + " " + said.join("; ") + " (see the log).");
   });
 }
+// The taken-codes file is kept (name, time and text) in the panel's stored settings, so it survives a reload, and the
+// codes are read from it again with the code layout in force now. A very long file is stored as its codes only.
+const USED_TEXT_CAP = 400000;
+const USED_HINT = "Optional: a .txt/.csv/.tsv export from your tracking database (Flow, ShotGrid, ftrack, a spreadsheet) so codes used elsewhere are never reused.";
+let usedKey = null;
+function rebuildUsed() {
+  const f = cfg.usedFile;
+  const key = f ? JSON.stringify(Core.getFormat()) + "|" + f.at : "";
+  if (key !== usedKey) { usedKey = key; usedExtra = f ? Core.findAllShotCodes(String(f.text || "")) : []; }
+  const day = f ? new Date(f.at).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "";
+  const line = f ? usedExtra.length + " codes from " + f.name + " (loaded " + day + ") are kept free" + (f.capped ? ", from the codes in a long file" : "") + (f.session ? ". This list is for this session only: it was too large to store" : "") : "";
+  $("usedLine").textContent = line;
+  cls($("usedForget"), "hidden", !f);
+  $("usedInfo").textContent = f ? line + "." : USED_HINT;
+}
 async function loadUsed() {
   return withBusy("Load taken codes", async () => {
     const f = await fsStore.getFileForOpening({ types: ["txt", "csv", "tsv"] });
     if (!f) return;
-    usedExtra = Core.findAllShotCodes(String(await f.read()));
-    $("usedInfo").textContent = usedExtra.length + " codes loaded from " + f.name;
-    const ctx = await getCtx();
+    const raw = String(await f.read());
+    const capped = raw.length > USED_TEXT_CAP;
+    const text = capped ? Core.findAllShotCodes(raw).join("\n").slice(0, USED_TEXT_CAP) : raw;
+    cfg.usedFile = { name: f.name, text, at: Date.now(), capped };
+    saveCfg();
+    // saveCfg is silent when storage is full: say so, the list still works until the panel reloads
+    let kept = false;
+    try { const back = JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); kept = !!(back.usedFile && back.usedFile.at === cfg.usedFile.at); } catch (e) { kept = false; }
+    cfg.usedFile.session = !kept;
+    usedKey = null;
+    rebuildUsed();
+    const ctx = await ctxChecked();
     await refreshUsed(ctx);
     numberProposal(); renderProposal();
-    setStatus(usedExtra.length + " taken codes loaded from " + f.name);
+    setStatus(usedExtra.length + " taken codes loaded from " + f.name + (kept ? "" : " (for this session only: too large to store)"));
   });
+}
+function forgetUsed() {
+  cfg.usedFile = null; saveCfg(); usedKey = null; rebuildUsed();
+  if (ctxCache) refreshUsed(ctxCache).then(() => { numberProposal(); renderProposal(); }).catch(() => { /* the next read will rebuild */ });
+  setStatus("The taken-codes list was forgotten");
 }
 // ------------------------------------------------------------------ PNG overlays (shot ID images on a video track)
 // Shot ID PNG: 1920x1080, Russo One, shot code + source file name, top left by default. The file is rendered here
@@ -1026,6 +1238,12 @@ async function pickPngTrack(ctx, force) {
     pngTrackNote = g.track >= 0 ? "it already holds " + g.clips + " shot ID PNGs" : "no shot ID PNGs in this sequence yet, so the top track";
     setPngTrack(t, key);
     if (force) setStatus("PNG track: V" + (t + 1) + " (" + pngTrackNote + ")");
+  } else {
+    // the remembered track is kept, but the page says so when the shot ID PNGs are somewhere else
+    try {
+      const here = (await readClips(ctx.seq, t)).some((c) => Core.overlayCode(c.name));
+      if (!here) { const g = await overlayTrackGuess(ctx.seq); if (g.track >= 0 && g.track !== t) pngTrackNote = "the shot ID PNGs in this sequence are on V" + (g.track + 1); }
+    } catch (e) { /* the note is optional */ }
   }
   pngTrack = t;
   for (const id of ["pngTrack", "pngTrackA"]) $(id).value = String(t);
@@ -1074,7 +1292,7 @@ async function motionParam(ti, name) {
   }
   return null;
 }
-const CORNER_NAME = { tl: "top left", tr: "top right", bl: "bottom left", br: "bottom right" };
+const CORNER_NAME = { tl: "Top left", tr: "Top right", bl: "Bottom left", br: "Bottom right" };
 function updatePngUi() {
   const { mx, my, a } = pngMargins();
   $("pngX").value = String(mx); $("pngY").value = String(my);
@@ -1092,8 +1310,8 @@ function updatePngUi() {
   const off = pos.x < 0 || pos.y < 0 || pos.x + b2.w > PNG_W || pos.y + b2.h > PNG_H;
   for (const l of $$("[data-corner]")) cls(l, "on", l.getAttribute("data-corner") === a);
   $("pngPrevInfo").textContent = CORNER_NAME[a] + ", " + mx + " in and " + my + (a[0] === "b" ? " up" : " down") + " (1920×1080 frame)." + (off ? " Part of the text is off the frame." : "");
-  $("pngAt").textContent = CORNER_NAME[a] + " " + mx + ", " + my + " · change";
-  $("pngWhere").textContent = "Track V" + (pngTrack + 1) + (pngTrackNote ? " (" + pngTrackNote + ")" : "") + ". " + (cfg.pngBase ? "Files go to " + Core.overlayFolder(cfg.pngBase, ep, $("seqName").textContent) + "/" : "Choose the shot ID folder under FILES below before making PNGs.");
+  $("pngAt").textContent = CORNER_NAME[a] + " " + mx + ", " + my + " · Change";
+  $("pngWhere").textContent = "Track V" + (pngTrack + 1) + (pngTrackNote ? " (" + pngTrackNote + ")" : "") + ". " + (cfg.pngBase ? "Files go to " + Core.overlayFolder(cfg.pngBase, ep, $("seqName").textContent) + "/" : "Choose the shot ID folder under Folders below before making PNGs.");
 }
 function readPngInputs() {
   cfg.pngX = Math.round(Number($("pngX").value)) || 0; cfg.pngY = Math.round(Number($("pngY").value)) || 0;
@@ -1185,10 +1403,25 @@ async function findPngItems(ctx, binInfo, byCode, binOnly) {
  * Render, import and place PNG overlays.  shots: [{ code, start, end, startTicks, endTicks, sub }]
  * Returns { track, planned, placed:[{ name, start }], folder, binPath, warnings:[text] }.
  */
+// "Already has a PNG" also looks at the other track that holds this sequence's shot ID PNGs: a stored track that is
+// not where the PNGs are would otherwise get every one of them again. It never switches or blocks the chosen track
+// (new shot IDs may go on a different track from the older ones on purpose).
+async function markOnOtherTrack(ctx, planned, track) {
+  try {
+    const g = await overlayTrackGuess(ctx.seq);
+    if (g.track < 0 || g.track === track) return;
+    const other = await readClips(ctx.seq, g.track);
+    for (const p of planned) {
+      if (p.state !== "new") continue;
+      if (other.some((c) => Core.overlayCode(c.name) === p.code && c.start < p.end - 1e-3 && c.end > p.start + 1e-3)) { p.state = "exists"; p.why = "already on V" + (g.track + 1); }
+    }
+  } catch (e) { log("Could not look at the other overlay track: " + errMsg(e)); }
+}
 async function makeOverlays(ctx, shots) {
   const track = pngTrack;
   const onTrack = await readClips(ctx.seq, track);
   const planned = Core.planOverlays(shots, onTrack);
+  await markOnOtherTrack(ctx, planned, track);
   const todo = planned.filter((p) => p.state === "new");
   // clips sit on whole frames; a marker can sit between two, or a hair off one.
   // Every overlay is put on exact frame ticks.
@@ -1202,7 +1435,7 @@ async function makeOverlays(ctx, shots) {
   if (!todo.length) return out;
   if (!Png || typeof Png.render !== "function") throw new Error("The PNG renderer did not load (png.js)");
   const base = String(cfg.pngBase || "").replace(/\/+$/, "");
-  if (!base) throw new Error("No shot ID folder is set: choose one on the PNG overlays page, under FILES. No PNG was made.");
+  if (!base) throw new Error("No shot ID folder is set: choose one on Add › Overlays, under Folders. No PNG was made.");
   if (!pathExists(base)) throw new Error("Shot ID folder not reachable: " + base + ". Is the drive connected? No PNG was made.");
   const ep = cfg.fmtEp ? ((Core.parseCode(todo[0].code) || {}).ep || cfg.ep) : "";
   const folder = Core.overlayFolder(base, ep, ctx.seq.name);
@@ -1241,7 +1474,7 @@ async function makeOverlays(ctx, shots) {
   const rounds = [];
   for (const j of todo) { let r = rounds.find((x) => !x.some((y) => y.code === j.code)); if (!r) { r = []; rounds.push(r); } r.push(j); }
   for (const r of rounds) {
-    transact(ctx.project, () => r.map((j) => items[j.code].clip.createSetInOutPointsAction(ppro.TickTime.createWithSeconds(0), ppro.TickTime.createWithSeconds(j.end - j.start + 0.01))), "PNG lengths (" + r.length + ")");
+    transact(ctx.project, () => r.map((j) => items[j.code].clip.createSetInOutPointsAction(ppro.TickTime.createWithSeconds(0), ppro.TickTime.createWithSeconds(j.end - j.start + Math.min(0.01, 0.25 / fpsNow)))), "PNG lengths (" + r.length + ")");
     transact(ctx.project, () => r.map((j) => ed.createOverwriteItemAction(items[j.code].raw, mkTick(j.startTicks, j.start), track, 0)), "PNG overlays on V" + (track + 1) + " (" + r.length + ")");
   }
 
@@ -1279,7 +1512,7 @@ function overlayLines(res) {
   if (res.placed.length) lines.push({ kind: "ok", text: res.placed.length + " PNG overlay(s) on V" + (res.track + 1) + ", checked to the frame." });
   if (res.folder) lines.push({ kind: "", text: "Files: " + res.folder });
   if (res.binPath) lines.push({ kind: "", text: "Bin: " + res.binPath });
-  if (n("exists").length) lines.push({ kind: "", text: n("exists").length + " already had a PNG on the track." });
+  if (n("exists").length) lines.push({ kind: "", text: n("exists").length + " already had a PNG (on the track, or on the other overlay track)." });
   if (n("blocked").length) lines.push({ kind: "warn", text: n("blocked").length + " skipped, the track is not free there: " + n("blocked").slice(0, 6).map((p) => p.code + " (" + p.why + ")").join("; ") });
   for (const w of res.warnings) lines.push({ kind: "warn", text: w });
   return lines;
@@ -1329,27 +1562,28 @@ function renderPngPlan() {
 }
 async function checkOverlays() {
   return withBusy("Check overlays", async () => {
-    const ctx = await getCtx(); ctxCache = ctx;
+    const ctx = await ctxChecked(); ctxCache = ctx;
     const shots = await overlayShots(ctx);
-    pngPlan = Core.planOverlays(shots, await readClips(ctx.seq, pngTrack)); renderPngPlan();
+    pngPlan = Core.planOverlays(shots, await readClips(ctx.seq, pngTrack));
+    await markOnOtherTrack(ctx, pngPlan, pngTrack); renderPngPlan();
     const n = (st) => pngPlan.filter((p) => p.state === st).length;
-    showResult([{ kind: n("new") ? "ok" : "warn", text: n("new") + " shot(s) would get a PNG on V" + (pngTrack + 1) + "." }, { kind: "", text: n("exists") + " already have one." }]
+    showResult([{ kind: n("new") ? "ok" : "warn", text: n("new") + " shot(s) would get a PNG on V" + (pngTrack + 1) + "." }, { kind: "", text: n("exists") + " already have one (on this track or the other overlay track)." }]
       .concat(n("blocked") ? [{ kind: "warn", text: n("blocked") + " cannot: the track is not free there (see the list)." }] : []), []);
     setStatus("PNG check on V" + (pngTrack + 1) + ": " + n("new") + " to make, " + n("exists") + " there, " + n("blocked") + " blocked");
   });
 }
 async function makeOverlaysForMarkers() {
   return withBusy("Make overlays", async () => {
-    const ctx = await getCtx(); ctxCache = ctx;
+    const ctx = await ctxChecked(); ctxCache = ctx;
     readPngInputs();
     const shots = await overlayShots(ctx);
     if (!shots.length) throw new Error("No shot markers found to make overlays for");
     const res = await makeOverlays(ctx, shots);
     pngPlan = res.planned; renderPngPlan();
-    if (res.placed.length) lastUndo = { label: "PNG overlays", overlays: { track: res.track, placed: res.placed }, page: "overlays" };
+    if (res.placed.length) lastUndo = { label: "PNG overlays", overlays: { track: res.track, placed: res.placed }, page: "overlays", seqKey: seqId(ctx.seq), seqName: ctx.seq.name };
     const lines = overlayLines(res);
     if (!res.placed.length && !res.warnings.length) lines.unshift({ kind: "warn", text: "Nothing to make: every shot already has a PNG on V" + (res.track + 1) + "." });
-    showResult(lines, res.placed.length ? [{ label: "undo", fn: () => undoLast() }] : []);
+    showResult(lines, res.placed.length ? [{ label: "Undo this", fn: () => undoLast() }] : []);
     setStatus("PNG overlays: " + res.placed.length + " placed on V" + (res.track + 1) + (res.warnings.length ? ", " + res.warnings.length + " to check" : ""));
   });
 }
@@ -1389,7 +1623,7 @@ async function moveOnScreen() {
   return withBusy("Move on screen", async () => {
     const dx = Math.round(Number($("mvDx").value)) || 0, dy = Math.round(Number($("mvDy").value)) || 0;
     if (!dx && !dy) throw new Error("Type how far to move: x and/or y in pixels");
-    const ctx = await getCtx(); ctxCache = ctx;
+    const ctx = await ctxChecked(); ctxCache = ctx;
     const { list } = await overlayTargets(ctx);
     const fsz = await safe(() => ctx.seq.getFrameSize());
     const W = (fsz && fsz.width) || PNG_W, H = (fsz && fsz.height) || PNG_H;
@@ -1415,7 +1649,7 @@ async function moveOnScreen() {
 }
 async function moveToTrack() {
   return withBusy("Move to track", async () => {
-    const ctx = await getCtx(); ctxCache = ctx;
+    const ctx = await ctxChecked(); ctxCache = ctx;
     // an empty box must never read as track 0
     const pickedTrack = String($("mvTrack").value || "");
     const target = /^\d+$/.test(pickedTrack) ? Number(pickedTrack) : -1;
@@ -1442,7 +1676,7 @@ async function moveInTime() {
   return withBusy("Move in time", async () => {
     const frames = Math.round(Number($("mvFrames").value)) || 0;
     if (!frames) throw new Error("Type how many frames to move (+ later, − earlier)");
-    const ctx = await getCtx(); ctxCache = ctx;
+    const ctx = await ctxChecked(); ctxCache = ctx;
     const { list, all } = await overlayTargets(ctx);
     const by = frames / (ctx.fps || 23.976);
     const rest = (await readClips(ctx.seq, pngTrack)).filter((c) => !list.some((l) => l.name === c.name && Math.abs(l.start - c.start) < 1e-3));
@@ -1460,17 +1694,20 @@ async function moveInTime() {
 // ------------------------------------------------------------------ add shots: spanner + locator + PNG
 async function createMarkers() {
   return withBusy("Add shots", async () => {
-    const ctx = await getCtx(); ctxCache = ctx;
+    const ctx = await ctxChecked(); ctxCache = ctx;
     await refreshUsed(ctx);                 // look again right now: nothing may have been added since
     numberProposal();
     const todo = proposal.filter((r) => r.include);
     if (!todo.length) throw new Error("Nothing queued: pick the shots first (step 1)");
+    // rows were picked on one sequence: never write them into another
+    if (todo.some((r) => r.seqKey && r.seqKey !== seqKey)) throw new Error("Some queued shots were picked on another sequence. Clear the queue and pick them again here. Nothing was changed.");
     if (!cfg.mkSpan && !cfg.mkLoc && !cfg.mkPng) throw new Error("Tick at least one thing to make (step 2)");
+    if (cfg.mkPng && !cfg.mkSpan && !cfg.mkLoc) throw new Error("A PNG alone does not record the code in the sequence: tick spanner or locator too. The Overlays page makes PNGs for shots that already have markers.");
     const bad = todo.filter((r) => r.state !== "ok");
     if (bad.length) { renderProposal(); throw new Error(bad.length + " row(s) need attention (no " + missingWhat() + ", no room, code already taken, or bad code). Fix them or untick."); }
     const seen = new Set();
     for (const r of todo) { if (seen.has(r.finalCode) || usedBase.has(r.finalCode)) throw new Error("Duplicate code " + r.finalCode + ", nothing was written"); seen.add(r.finalCode); }
-    const seqName = $("seqName").textContent;
+    const seqName = ctx.seq.name;
     const otherEp = todo.filter((r) => { const p = Core.parseCode(r.finalCode); return cfg.fmtEp && p && seqEpisode && p.ep !== seqEpisode; });
     if (otherEp.length && epOverride !== cfg.ep + "|" + seqName) {
       epOverride = cfg.ep + "|" + seqName;
@@ -1497,7 +1734,7 @@ async function createMarkers() {
               acts.push(mk.mk.createSetNameAction(r.finalCode));
               acts.push(mk.mk.createSetCommentsAction(notes));
               if (col !== null && typeof mk.mk.createSetColorByIndexAction === "function") acts.push(mk.mk.createSetColorByIndexAction(col));
-              changes.push({ i: -1, shot: r.finalCode, before: { name: mk.name, comments: mk.comments, color: mk.color }, after: { name: r.finalCode, comments: notes, color: col === null ? mk.color : col } });
+              changes.push({ i: -1, start: mk.start, loc: false, shot: r.finalCode, before: { name: mk.name, comments: mk.comments, color: mk.color }, after: { name: r.finalCode, comments: notes, color: col === null ? mk.color : col } });
             } else {
               if (r.rename) log("Could not rename the marker at " + tc(ctx, r.start) + " in place; added a new one for " + r.finalCode);
               const dTicks = (r.startTicks && r.endTicks) ? diffTicks(r.startTicks, r.endTicks) : null;
@@ -1539,16 +1776,16 @@ async function createMarkers() {
         png = await makeOverlays(ctx, shots);
       } catch (e) { lines.push({ kind: "err", text: "PNG overlays not made: " + errMsg(e) }); log("PNG overlays failed: " + errMsg(e)); }
     }
-    lastUndo = { label: "add shots", changes, added, overlays: png && png.placed.length ? { track: png.track, placed: png.placed } : null, page: "newcodes" };
+    lastUndo = { label: "add shots", changes, added, overlays: png && png.placed.length ? { track: png.track, placed: png.placed } : null, page: "newcodes", seqKey: seqId(ctx.seq), seqName: ctx.seq.name };
     const first = todo[0].finalCode, last = todo[todo.length - 1].finalCode;
     const spans = added.filter((a) => !a.loc).length + changes.length, locs = added.filter((a) => a.loc).length;
     proposal = []; renderProposal(); epOverride = "";
-    const head = [{ kind: "ok", text: "Success! " + first + (todo.length > 1 ? " … " + last : "") }];
+    const head = [{ kind: "ok", text: "Done: " + first + (todo.length > 1 ? " … " + last : "") }];
     if (spans) head.push({ kind: "", text: spans + " spanner(s)" + (changes.length ? " (" + changes.length + " existing marker(s) named)" : "") + (locs ? ", " + locs + " locator(s)" : "") });
     else if (locs) head.push({ kind: "", text: locs + " locator(s)" });
     if (lost.length) head.push({ kind: "warn", text: "Not found after writing (Premiere drops a marker identical to one already there): " + lost.join(", ") });
     const all = head.concat(png ? overlayLines(png) : []).concat(lines);
-    showResult(all, [{ label: "add more", fn: () => { $("results").classList.add("hidden"); } }, { label: "undo", fn: () => undoLast() }]);
+    showResult(all, [{ label: "Undo this", fn: () => undoLast() }]);
     setStatus("Added " + first + (todo.length > 1 ? " … " + last : "") + ": " + spans + " spanner(s), " + locs + " locator(s)" + (png ? ", " + png.placed.length + " PNG(s) on V" + (png.track + 1) : "") + ".");
     await refreshSeq();
   });
@@ -1556,21 +1793,21 @@ async function createMarkers() {
 
 async function saveLog() {
   try {
-    const res = await writeFileSmart("ShotCodeOverlay_log.txt", $("log").value, ["txt"]);
+    const res = await writeFileSmart("ShotToolkit_log.txt", $("log").value, ["txt"]);
     setStatus(res.cancelled ? "Save cancelled" : "Saved log to " + res.where);
   } catch (e) { setStatus("Save failed: " + errMsg(e)); }
 }
 
 // ------------------------------------------------------------------ settings file (share a set-up with the team)
 const CFG_KEYS = ["fmtPrefix", "fmtEp", "fmtTag", "fmtTagLabel", "tagNeighbour", "numStart", "numStep", "numPad", "numCont", "numScope", "numMode", "defTag", "rules",
-  "mkSpan", "mkLoc", "mkPng", "colSpan", "colInh", "colLoc", "pngX", "pngY", "pngAnchor", "pngBase", "pngBin", "outDir", "driveDir", "source"];
+  "mkSpan", "mkLoc", "mkPng", "colSpan", "colInh", "colLoc", "pngX", "pngY", "pngAnchor", "pngBase", "pngBin", "outDir", "source"];   // driveDir is deliberately not here: a settings file must not be able to switch remote control on
 function takeSettings(o) {
   if (!o || typeof o !== "object") return 0;
   let n = 0;
   // only values of the right kind are taken from a settings file
   const KIND = {
     bool: ["fmtEp", "fmtTag", "tagNeighbour", "numCont", "mkSpan", "mkLoc", "mkPng"],
-    text: ["fmtPrefix", "fmtTagLabel", "defTag", "rules", "pngBase", "pngBin", "outDir", "driveDir"],
+    text: ["fmtPrefix", "fmtTagLabel", "defTag", "rules", "pngBase", "pngBin", "outDir"],
     num: ["numStart", "numStep", "numPad", "pngX", "pngY"],
     colour: ["colSpan", "colInh", "colLoc"],
   };
@@ -1585,15 +1822,15 @@ function takeSettings(o) {
     else if (ONE_OF[k] && !ONE_OF[k].includes(v)) continue;
     cfg[k] = v; n++;
   }
-  saveCfg(); applyFormat(); cfgToInputs();
+  saveCfg(); applyFormat(); cfgToInputs(); renderNav(currentPage());
   return n;
 }
 async function saveSettings() {
   return withBusy("Save settings", async () => {
     readNumInputs();
-    const o = { shotCodeOverlaySettings: 1 };
+    const o = { shotToolkitSettings: 1 };
     for (const k of CFG_KEYS) if (cfg[k] !== undefined) o[k] = cfg[k];
-    const res = await writeFileSmart("ShotCodeOverlay_settings.json", JSON.stringify(o, null, 1), ["json"]);
+    const res = await writeFileSmart("ShotToolkit_settings.json", JSON.stringify(o, null, 1), ["json"]);
     setStatus(res.cancelled ? "Save cancelled" : "Settings saved to " + res.where);
   });
 }
@@ -1608,7 +1845,7 @@ async function loadSettings(pathArg) {
     }
     let o = null;
     try { o = JSON.parse(String(text)); } catch (e) { /* not JSON */ }
-    if (!o || typeof o !== "object" || !o.shotCodeOverlaySettings) throw new Error(name + " is not a Shot Code Overlay settings file");
+    if (!o || typeof o !== "object" || !(o.shotToolkitSettings || o.shotCodeOverlaySettings)) throw new Error(name + " is not a Shot Toolkit settings file");
     const n = takeSettings(o);
     proposal = []; renderProposal();
     await refreshSeq();
@@ -1641,37 +1878,35 @@ function cfgToInputs() {
   updateFormatUi();
 }
 cfgToInputs();
+rebuildUsed();
+$("usedForget").addEventListener("click", forgetUsed);
 $("ver").textContent = "v" + VERSION;
 
-$("menuBtn").addEventListener("click", () => ($("menu").classList.contains("hidden") ? openMenu() : closeMenu()));
-$("scrim").addEventListener("click", closeMenu);
-for (const it of $$(".mitem")) it.addEventListener("click", () => showPage(it.getAttribute("data-go")));
 for (const it of $$(".goto")) it.addEventListener("click", () => showPage(it.getAttribute("data-goto")));
-$("zIn").addEventListener("click", () => setZoom(cfg.zoom + 25));
-$("zOut").addEventListener("click", () => setZoom(cfg.zoom - 25));
-$("viewAll").addEventListener("click", openViewAll);
-$("modalClose").addEventListener("click", () => $("modal").classList.add("hidden"));
+for (const b of $$("#sizeBtns [data-zoom]")) b.addEventListener("click", () => setZoom(Number(b.getAttribute("data-zoom"))));
 $("btnRefresh").addEventListener("click", () => refreshSeq().then(() => setStatus("Read " + $("seqName").textContent + ": " + $("seqMeta").textContent)));
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("modal").classList.add("hidden"); closeMenu(); } });
 
 $("selSource").addEventListener("change", () => { cfg.source = $("selSource").value; saveCfg(); });
 $("chkRange").addEventListener("change", () => { cfg.rangeOnly = $("chkRange").checked; saveCfg(); });
 $("selTarget").addEventListener("change", () => setCutTrack(Number($("selTarget").value)));
-$("btnAuto").addEventListener("click", () => withBusy("Auto-pick", async () => { const ctx = await getCtx(); await autoPickTrack(ctx.seq); }));
+$("btnAuto").addEventListener("click", () => withBusy("Auto-pick", async () => { const ctx = await ctxChecked(); await autoPickTrack(ctx.seq); }));
 $("btnScan").addEventListener("click", scan);
 $("btnSrt").addEventListener("click", exportSrt);
 
 // action pages: live sample on every edit
 for (const p of $$(".page").filter((x) => x.getAttribute("data-verb"))) for (const x of p.querySelectorAll("input, select, textarea")) { x.addEventListener("input", updateSample); x.addEventListener("change", updateSample); }
 for (const x of [$("actSetColor"), $("actRange")]) x.addEventListener("change", updateSample);
+for (const b of $$("#editModes .seg")) b.addEventListener("click", () => { cfg.editMode = b.getAttribute("data-mode"); saveCfg(); showEditMode(); updateSample(); });
 $("btnAct").addEventListener("click", () => { if (!$("btnAct").disabled) runAction(); });
+$("btnClearForm").addEventListener("click", () => { clearOptions(currentPage()); updateSample(); });
+$("undoLink").addEventListener("click", () => undoLast());
 
 for (const id of ["numEp", "numStart", "numStep", "numPad", "chkCont", "chkScope", "defTag", "tagNeighbour", "outDir", "rules", "numMode", "mkSpan", "mkLoc", "mkPng", "colSpan", "colInh", "colLoc"]) {
   $(id).addEventListener("change", () => { readNumInputs(); numberProposal(); renderProposal(); });
 }
 // a change to the code format means the sequence has to be read again: other markers are shot codes now
 for (const id of ["fmtPrefix", "fmtEp", "fmtTag", "fmtTagLabel"]) {
-  $(id).addEventListener("change", () => { readNumInputs(); cfgToInputs(); proposal = []; renderProposal(); refreshSeq(); });
+  $(id).addEventListener("change", () => { readNumInputs(); cfgToInputs(); renderNav(currentPage()); proposal = []; renderProposal(); refreshSeq(); });
 }
 $("btnSaveCfg").addEventListener("click", saveSettings);
 $("btnLoadCfg").addEventListener("click", () => loadSettings());
@@ -1683,7 +1918,7 @@ $("btnFromRange").addEventListener("click", fromRange);
 $("btnFromMarkers").addEventListener("click", fromUncodedMarkers);
 $("btnFromCsv").addEventListener("click", () => fromCsv());
 $("btnLoadUsed").addEventListener("click", loadUsed);
-$("btnNumber").addEventListener("click", async () => { try { const ctx = await getCtx(); ctxCache = ctx; await refreshUsed(ctx); numberProposal(); renderProposal(); setStatus("Renumbered against the markers in this sequence"); } catch (e) { setStatus("Renumber failed: " + errMsg(e)); } });
+$("btnNumber").addEventListener("click", async () => { try { const ctx = await ctxChecked(); ctxCache = ctx; await refreshUsed(ctx); numberProposal(); renderProposal(); setStatus("Renumbered against the markers in this sequence"); } catch (e) { setStatus("Renumber failed: " + errMsg(e)); } });
 $("btnCreate").addEventListener("click", createMarkers);
 $("btnClear").addEventListener("click", () => { proposal = []; renderProposal(); numberProposal(); setStatus("List cleared"); });
 $("btnLog").addEventListener("click", saveLog);
@@ -1693,7 +1928,7 @@ for (const id of ["pngTrack", "pngTrackA"]) $(id).addEventListener("change", () 
 for (const id of ["pngX", "pngY", "pngBase", "pngBin"]) $(id).addEventListener("change", readPngInputs);
 for (const b of $$("[data-nudge]")) b.addEventListener("click", () => { const v = b.getAttribute("data-nudge").split(","); nudgePng(Number(v[0]), Number(v[1])); });
 for (const l of $$("[data-corner]")) l.addEventListener("click", () => { cfg.pngAnchor = l.getAttribute("data-corner"); saveCfg(); updatePngUi(); });
-$("btnPngAuto").addEventListener("click", () => withBusy("Find PNG track", async () => { const ctx = await getCtx(); await pickPngTrack(ctx, true); updatePngUi(); }));
+$("btnPngAuto").addEventListener("click", () => withBusy("Find PNG track", async () => { const ctx = await ctxChecked(); await pickPngTrack(ctx, true); updatePngUi(); }));
 $("btnPngCheck").addEventListener("click", checkOverlays);
 $("btnPngMake").addEventListener("click", makeOverlaysForMarkers);
 $("btnMvScreen").addEventListener("click", moveOnScreen);
@@ -1702,9 +1937,10 @@ $("mvTrack").addEventListener("change", () => { mvTrackPicked = true; });
 $("btnMvTime").addEventListener("click", moveInTime);
 
 // ------------------------------------------------------------------ remote control (for automated tests)
-// Off unless a settings file names a "driveDir" folder and that folder exists. While switched on, the panel reads
-// cmd.json in that folder every 1.5 s, runs the same code a click runs, then writes result.json. Writes only run
-// on a sequence whose name starts with "ZZ_".
+// Off unless a "drive" folder sits next to the plugin files (or the panel's own stored settings name one: never a
+// shared settings file). While switched on, the panel reads cmd.json in that folder every 1.5 s, runs the same code
+// a click runs, then writes result.json. Every command that writes anything (markers, overlays, settings, the queue,
+// files) only runs on a sequence whose name starts with "ZZ_".
 let DRIVE_DIR = String(cfg.driveDir || "").trim().replace(/\/+$/, "");
 let driveLast = null, driveRunning = false;
 function driveRead(file) { try { return JSON.parse(require("fs").readFileSync(DRIVE_DIR + "/" + file, "utf-8")); } catch (e) { return null; } }
@@ -1712,7 +1948,7 @@ function driveWrite(obj) { try { require("fs").writeFileSync(DRIVE_DIR + "/resul
 function driveState() {
   return {
     version: VERSION, page: currentPage(), sequence: $("seqName").textContent, fps: ctxCache ? ctxCache.fps : null, dropFrame: ctxCache ? !!ctxCache.df : null, displayFormat: ctxCache ? String(ctxCache.vdf) : null, displayFormats: (() => { const S = ppro.SequenceSettings || {}, o = {}; for (const k of ["VIDEO_DISPLAY_FORMAT_2997", "VIDEO_DISPLAY_FORMAT_2997_NON_DROP", "VIDEO_DISPLAY_FORMAT_23976", "VIDEO_DISPLAY_FORMAT_25", "VIDEO_DISPLAY_FORMAT_FRAMES"]) o[k.replace("VIDEO_DISPLAY_FORMAT_", "")] = String(S[k]); return o; })(), playheadTc: (ctxCache && probeAt !== null) ? tc(ctxCache, probeAt) : null, meta: $("seqMeta").textContent, status: $("status").textContent,
-    viewAll: $("viewAll").textContent, sample: { before: $("sampBefore").textContent, after: $("sampAfter").textContent, count: $("sampCount").textContent, button: $("btnAct").disabled ? "disabled" : "enabled" },
+    viewAll: "", sample: { before: $("sampBefore").textContent, after: $("sampAfter").textContent, count: $("sampCount").textContent, button: $("btnAct").disabled ? "disabled" : "enabled" },
     results: $("results").classList.contains("hidden") ? null : lastResult, undoReady: !!lastUndo,
     cut: cfg.target,
     format: Object.assign({ label: tagLabel() }, Core.getFormat()),
@@ -1726,11 +1962,12 @@ function driveState() {
 }
 // fill an action page's form like a person would: { field, prefix, suffix, to, value, find, list, addTag, keepNotes, color, setColor, range }
 function driveFill(name, a) {
+  name = canonPage(name);
   const el = pageEl(name);
   for (const k of Object.keys(a || {})) {
-    if (k === "setColor" && name !== "multifind") { $("actSetColor").value = a[k] === null ? "" : String(a[k]); continue; }
+    if (k === "setColor" && name !== "matchlist") { $("actSetColor").value = a[k] === null ? "" : String(a[k]); continue; }
     if (k === "range") { $("actRange").checked = !!a[k]; continue; }
-    const x = el.querySelector(".f-" + k);
+    const x = pickField(name, k);
     if (!x) throw new Error("page " + name + " has no field " + k);
     if (x.type === "checkbox") x.checked = !!a[k]; else x.value = a[k] === null ? "" : String(a[k]);
   }
@@ -1772,7 +2009,7 @@ async function driveRun(cmd) {
       readNumInputs(); saveCfg(); numberProposal(); renderProposal(); return;
     case "scan": showPage("shots"); return scan();
     case "srt": showPage("captions"); return exportSrt();
-    case "tidy": showPage("tidy"); clearOptions("tidy"); return runAction("tidy");
+    case "tidy": case "cleannames": showPage("cleannames"); clearOptions("cleannames"); return runAction("cleannames");
     case "fromSel": showPage("newcodes"); return fromSelection();
     case "fromHere": showPage("newcodes"); return fromHere();
     case "fromRange": showPage("newcodes"); return fromRange();
@@ -1788,9 +2025,8 @@ async function driveRun(cmd) {
     }
     case "create": return createMarkers();
     case "clear": proposal = []; renderProposal(); return;
-    // for looking at the real panel: scroll a page, open or close the menu
+    // for looking at the real panel: scroll a page
     case "scroll": $("body").scrollTop = Number(a.top) || 0; return;
-    case "menu": if (a.open === false) closeMenu(); else openMenu(); return;
     case "pngCheck": showPage("overlays"); return checkOverlays();
     case "pngMake": showPage("overlays"); return makeOverlaysForMarkers();
     case "pngFind": { const ctx = await getCtx(); await pickPngTrack(ctx, true); updatePngUi(); return; }
@@ -1802,7 +2038,9 @@ async function driveRun(cmd) {
     default: throw new Error("unknown action " + cmd.action);
   }
 }
-DRIVE_WRITES.tidy = 1; DRIVE_WRITES.pngMake = 1; DRIVE_WRITES.mvScreen = 1; DRIVE_WRITES.mvTrack = 1; DRIVE_WRITES.mvTime = 1;
+DRIVE_WRITES.tidy = 1; DRIVE_WRITES.cleannames = 1; DRIVE_WRITES.pngMake = 1; DRIVE_WRITES.mvScreen = 1; DRIVE_WRITES.mvTrack = 1; DRIVE_WRITES.mvTime = 1;
+// everything that changes the user's settings, fills or empties the queue, or writes a file is held to ZZ_ sequences too
+for (const k of ["set", "csv", "fromSel", "fromHere", "fromRange", "fromMarkers", "row", "clear", "renumber", "srt", "fill", "pngFind"]) DRIVE_WRITES[k] = 1;
 // a tick can reach the panel as change, click or input depending on the host, and none of them at all in some
 // builds: every poll also compares the box with what it was, so the panel switches on whichever way it hears it
 let driveWasOn = false, beatKey = "";
@@ -1833,16 +2071,20 @@ function driveSwitch(want) {
       log("Remote control on: panel actions can be run via " + DRIVE_DIR + " (writes only on ZZ_ sequences)");
     } else log("Drive off");
   } catch (e) { log("Drive switch failed: " + errMsg(e)); }
-  $("driveInfo").textContent = on ? "drive: on" : "";
-  $("btnDrive").textContent = on ? "stop remote control" : "remote control";
+  $("driveInfo").textContent = on ? "Drive: on" : "";
+  $("btnDrive").textContent = on ? "Stop remote control" : "Remote control";
   if (on) $("btnDrive").classList.add("primary"); else $("btnDrive").classList.remove("primary");
   driveBeat();
 }
 // enable.json {"until": ISO time} in that folder turns it on without the button, until it expires
-let driveByFile = false;
+let driveByFile = false, driveCapLogged = false;
 function driveEnableFile() {
   const en = driveRead("enable.json");
-  const ok = !!(en && en.until && Date.parse(en.until) > Date.now());
+  // an enable file counts for at most 8 hours ahead: a date further out is ignored (and said so once)
+  const until = en && en.until ? Date.parse(en.until) : NaN;
+  const tooFar = until > Date.now() + 8 * 3600 * 1000;
+  if (tooFar && !driveCapLogged) { driveCapLogged = true; log("Drive: enable.json ignored, its until time is more than 8 hours away"); }
+  const ok = !!(until > Date.now() && !tooFar);
   if (ok && !driveWasOn) { driveByFile = true; log("Drive: enable.json found (until " + en.until + ")"); driveSwitch(true); }
   else if (!ok && driveByFile && driveWasOn) { driveByFile = false; log("Drive: enable.json expired or removed"); driveSwitch(false); }
 }
@@ -1883,13 +2125,16 @@ function layoutAudit() {
   const name = (e) => (e.id ? "#" + e.id : e.className ? "." + String(e.className).split(" ")[0] : e.tagName.toLowerCase()) + " \"" + String(e.textContent || e.value || "").trim().replace(/\s+/g, " ").slice(0, 28) + "\"";
   const b = $("body");
   if (b.scrollWidth > b.clientWidth + 1) out.push("body scrolls sideways: " + b.scrollWidth + " > " + b.clientWidth);
+  const foot = document.querySelector("#app .foot");
+  if (foot && foot.getBoundingClientRect().bottom > window.innerHeight + 1) out.push("footer is below the window: " + Math.round(foot.getBoundingClientRect().bottom) + " > " + window.innerHeight);
+  if (b.clientHeight < 0.25 * $("app").clientHeight) out.push("form area is too small: " + b.clientHeight + " of " + $("app").clientHeight);
   for (const e of $$("#app *")) {
     if (!vis(e)) continue;
     const r = e.getBoundingClientRect();
     if ((r.right > W + 1.5 || r.left < -1.5) && !(e.parentElement && bad.has(e.parentElement))) { bad.add(e); out.push("outside the panel (x " + Math.round(r.left) + ".." + Math.round(r.right) + " of " + W + "): " + name(e)); }
     else if (e.parentElement && bad.has(e.parentElement)) bad.add(e);
   }
-  for (const e of $$("#app label, #app .pill, #app .mitem, #app .code, #app .link, #pgTitle, #pgSub, #seqName, #app .bar, #app .chip")) if (vis(e) && e.scrollWidth > e.clientWidth + 1) out.push("text cut off: " + name(e));
+  for (const e of $$("#app label, #app .pill, #app .code, #app .link, #pgTitle, #pgSub, #seqName, #app .bar")) if (vis(e) && e.scrollWidth > e.clientWidth + 1) out.push("text cut off: " + name(e));
   for (const row of $$("#app .frow")) {
     const l = row.querySelector("label"), c = row.querySelector(".ctl");
     if (!l || !c || !vis(l) || !vis(c) || l.parentElement !== row) continue;
@@ -1925,5 +2170,5 @@ syncSwatches();
 
 setZoom(cfg.zoom || 100);
 showPage(cfg.page || PAGE_DEFAULT);
-log("Shot Code Overlay " + VERSION + " on Premiere" + (Png ? "" : " (PNG renderer not loaded)"));
+log("Shot Toolkit " + VERSION + " on Premiere" + (Png ? "" : " (PNG renderer not loaded)"));
 refreshSeq().then((s) => log(s ? "Ready. Active sequence: " + s.name : "Ready. Open a sequence and press ↻."));

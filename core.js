@@ -1,4 +1,4 @@
-// Shot Code Overlay: pure logic (no Premiere calls), so it can be unit-tested in Node.
+// Shot Toolkit: pure logic (no Premiere calls), so it can be unit-tested in Node.
 // Loaded by index.html as a plain script (global ShotCore) and by test/core.test.js via require.
 (function (root) {
   "use strict";
@@ -22,7 +22,10 @@
     if (f.tag !== undefined) FMT.tag = !!f.tag;
     const pre = reEsc(FMT.prefix) + "_";
     const body = pre + (FMT.ep ? "[A-Za-z0-9]+_" : "") + (FMT.tag ? "(?:[A-Za-z0-9]+_)+" : "") + "\\d{2,8}";
-    SHOT_RE = new RegExp(body + "(?!\\d)", "i");
+    // a code is not found inside a longer word (TVSHOW_023_0010 is another project's). The look-behind is wrapped: a host
+    // whose regex engine lacks it falls back to the plain pattern, so core.js still loads and the panel still works.
+    try { SHOT_RE = new RegExp("(?<![A-Za-z0-9])" + body + "(?!\\d)", "i"); }
+    catch (e) { SHOT_RE = new RegExp(body + "(?!\\d)", "i"); }
     PNG_RE = new RegExp("^(" + body + ")(?:[ _-]?\\d+)?\\.png$", "i");
     CODE_RE = new RegExp("^" + pre + (FMT.ep ? "([A-Z0-9]+)_" : "()") + (FMT.tag ? "(.+)_" : "()") + "(\\d{2,8})$");
     MIN_PARTS = FMT.prefix.split("_").length + (FMT.ep ? 1 : 0) + (FMT.tag ? 1 : 0) + 1;
@@ -249,7 +252,7 @@
         const c = clean(seg);
         if (!c) continue;
         const n = norm(c);
-        // a copy cut short with "…" (e.g. "#vfx #screen…") counts as a repeat of the full text
+        // a copy cut short with "…" (e.g. "#vfx #ledflo…") counts as a repeat of the full text
         const cut = /…$/.test(n) ? n.slice(0, -1).trim() : null;
         if (cut && parts.some((p) => norm(p).startsWith(cut))) continue;
         // drop a segment already contained in one we have; replace one that this segment contains
@@ -582,7 +585,8 @@
     for (let i = 0; i < line.length; i++) {
       const ch = line[i];
       if (q) { if (ch === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
-      else if (ch === '"') q = true;
+      // a quote mark opens a quoted cell only at the start of a cell: 12" monitor keeps its inch mark
+      else if (ch === '"' && cur.trim() === "") { q = true; cur = ""; }
       else if (ch === delim) { out.push(cur); cur = ""; }
       else cur += ch;
     }
@@ -596,6 +600,9 @@
     let m = t.match(/^(\d{1,2})[:;](\d{2})[:;](\d{2})([:;.])(\d{2,3})$/);
     if (m) {
       const rate = fps || 24, base = Math.round(rate);
+      // impossible values are not guessed at: minutes or seconds over 59, frames at or over the frame rate, and a
+      // .500-style millisecond ending (it would land seconds late) are all "cannot read"
+      if (Number(m[2]) > 59 || Number(m[3]) > 59 || Number(m[5]) >= base || (m[5].length === 3 && base <= 100)) return null;
       let frames = ((Number(m[1]) * 60 + Number(m[2])) * 60 + Number(m[3])) * base + Number(m[5]);
       const drop = m[4] === ";" ? dropPerMinute(rate) : 0;
       if (drop) {
@@ -615,26 +622,41 @@
     note: "note", notes: "note", comment: "note", comments: "note", description: "note",
   };
   // split into records, keeping line breaks that sit inside "quoted" cells (Excel writes multi-line notes that way)
-  function splitRecords(text) {
-    const out = []; let cur = "", q = false;
+  // A quote mark opens a quoted cell only at the start of a cell (after the delimiter or the line start); anywhere
+  // else it is an ordinary character, like the inch mark in 12" monitor. `open` is true when a quote never closed.
+  function splitRecords(text, delim) {
+    const out = []; let cur = "", q = false, blank = true;
     const s = String(text || "").replace(/^﻿/, "");
     for (let i = 0; i < s.length; i++) {
       const ch = s[i];
-      if (ch === '"') { q = !q; cur += ch; continue; }
-      if (!q && (ch === "\n" || ch === "\r")) {
-        if (ch === "\r" && s[i + 1] === "\n") i++;
-        out.push(cur); cur = ""; continue;
+      if (q) {
+        cur += ch;
+        if (ch === '"') { if (s[i + 1] === '"') { cur += '"'; i++; } else q = false; }
+        continue;
       }
+      if (ch === "\n" || ch === "\r") {
+        if (ch === "\r" && s[i + 1] === "\n") i++;
+        out.push(cur); cur = ""; blank = true; continue;
+      }
+      if (ch === '"' && blank) { q = true; blank = false; cur += ch; continue; }
+      if (ch === delim) blank = true; else if (ch.trim() !== "") blank = false;
       cur += ch;
     }
     out.push(cur);
+    out.open = q;
     return out;
   }
   function parseBreakdown(text, fps, offsetSec) {
-    const lines = splitRecords(text).filter((l) => l.trim());
+    // the delimiter comes from the first line that has text, with timecodes taken out (a drop-frame ; is not a delimiter)
+    const firstLine = String(text || "").replace(/^﻿/, "").split(/\r\n|\r|\n/).find((l) => l.trim()) || "";
+    const probe = firstLine.replace(/\d{1,2}[:;]\d{2}[:;]\d{2}[:;.]\d{2,3}/g, "");
+    const delim = (probe.match(/\t/g) || []).length ? "\t" : (probe.match(/;/g) || []).length > (probe.match(/,/g) || []).length ? ";" : ",";
+    const recs = splitRecords(text, delim);
+    const lines = [], rowOf = [];   // rowOf: the line of the file each kept record sits on
+    recs.forEach((l, i) => { if (l.trim()) { lines.push(l); rowOf.push(i + 1); } });
     const rows = [], errors = [], warnings = [];
     if (!lines.length) return { rows, errors: ["The file is empty"], warnings };
-    const delim = (lines[0].match(/\t/g) || []).length ? "\t" : (lines[0].match(/;/g) || []).length > (lines[0].match(/,/g) || []).length ? ";" : ",";
+    if (recs.open) warnings.push("A quote mark is opened and never closed: rows after it may be missing");
     let cols = splitDelimited(lines[0], delim);
     let map = {}, first = 0;
     const heads = cols.map((c) => HEAD[c.toLowerCase().replace(/[^a-z]/g, "")] || null);
@@ -643,11 +665,12 @@
     for (let li = first; li < lines.length; li++) {
       const f = splitDelimited(lines[li], delim);
       const a = tcToSeconds(f[map.in], fps, offsetSec), b = tcToSeconds(f[map.out], fps, offsetSec);
-      if (a === null || b === null) { errors.push("line " + (li + 1) + ": cannot read the timecodes"); continue; }
-      if (b <= a) { errors.push("line " + (li + 1) + ": Out is not after In"); continue; }
+      if (a === null || b === null) { errors.push("line " + rowOf[li] + ": cannot read the timecodes"); continue; }
+      if (a < -1e-6) { errors.push("line " + rowOf[li] + ": In is before the start of the sequence"); continue; }
+      if (b <= a) { errors.push("line " + rowOf[li] + ": Out is not after In"); continue; }
       const given = map.code !== undefined ? String(f[map.code] || "").trim() : "";
       // text in the code column that is not a code in this project's form is reported, and the row gets a new code
-      if (given && !findShotCode(given)) warnings.push("line " + (li + 1) + ": \"" + given.slice(0, 40) + "\" is not a shot code in this project's form, so the row gets a new code");
+      if (given && !findShotCode(given)) warnings.push("line " + rowOf[li] + ": \"" + given.slice(0, 40) + "\" is not a shot code in this project's form, so the row gets a new code");
       rows.push({
         start: a, end: b,
         tag: map.tag !== undefined ? (f[map.tag] || "") : "",

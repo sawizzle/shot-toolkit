@@ -28,7 +28,7 @@ prof = os.path.join(OUT, "chrome-profile"); shutil.rmtree(prof, ignore_errors=Tr
 b = Browser(profile=prof)
 b.goto("http://127.0.0.1:%s/demo/index.html" % PORT)
 print("ready:", b.js("return await T.ready();"))
-b.js("T.brand(%s);" % json.dumps("SHOT CODE OVERLAY · v" + version))
+b.js("T.brand(%s);" % json.dumps("SHOT TOOLKIT · v" + version))
 segs = []
 for i, beat in enumerate(BEATS):
     b.js(beat["js"])
