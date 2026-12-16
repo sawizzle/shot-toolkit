@@ -1,3 +1,5 @@
+<p align="center"><img src="icons/plugin-dark@2x.png" width="72" alt="Purple Daddy"></p>
+
 <h1 align="center">Shot Toolkit</h1>
 
 <p align="center"><b>The VFX editor's dream for Premiere Pro.</b><br>

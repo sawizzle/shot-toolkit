@@ -115,6 +115,7 @@
     .codelive { font-family: Menlo, monospace; font-size: 1.5rem; color: #F8F1FD; margin: 0.4rem 0 0.1rem 0; word-break: break-all; }
 
     /* footer */
+    .face { width: 1.5rem; height: 1.5rem; border-radius: 50%; flex: none; margin-left: 0.6rem; vertical-align: middle; }
     .foot { flex: none; height: 2.2rem; background: #0E0818; border-top: 1px solid #2E2142; display: flex; align-items: center; padding: 0 1rem; }
     #status { flex: 1; min-width: 0; color: #A794C4; font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #log { height: 18rem; font-family: Menlo, monospace; font-size: 0.92rem; }
@@ -374,7 +375,7 @@
       <div class="bar">Shot Toolkit <span id="ver"></span></div>
       <div class="hint">Shot codes, markers and shot ID overlays for Premiere Pro. A shot is a spanner marker over it (Name = the shot code, Comments = hashtags and notes), a locator, and a PNG overlay with the code burned in.</div>
       <div class="hint">Every action is one Edit › Undo in Premiere, and the panel's own undo link puts things back too.</div>
-      <div class="hint">A Purple Daddy tool.</div>
+      <div class="hint"><img class="face" style="margin:0 0.5rem 0 0" src="icons/plugin-dark@2x.png" alt="Purple Daddy">A Purple Daddy tool.</div>
       <div class="bar">Text size</div>
       <div class="frow"><div class="ctl" id="sizeBtns">
         <div role="button" class="pill small seg" data-zoom="85">Small</div>
@@ -393,7 +394,7 @@
     <textarea id="out" class="hidden" rows="6"></textarea>
   </div>
 
-  <div class="foot"><span id="status"></span></div>
+  <div class="foot"><span id="status"></span><img class="face" src="icons/plugin-dark@2x.png" alt="Purple Daddy"></div>
 </div>
   <script src="core.js"></script>
   <script src="actions.js"></script>

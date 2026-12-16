@@ -9,7 +9,7 @@
 // Pure logic lives in core.js (codes, numbering, captions, overlay planning), actions.js (bulk marker edits) and
 // png.js (the PNG renderer); all unit-tested.
 
-const VERSION = "0.6.0";
+const VERSION = "0.6.1";
 const ppro = require("premierepro");
 const uxp = require("uxp");
 const fsStore = uxp.storage.localFileSystem;
