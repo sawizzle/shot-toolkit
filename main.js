@@ -9,7 +9,7 @@
 // Pure logic lives in core.js (codes, numbering, captions, overlay planning), actions.js (bulk marker edits) and
 // png.js (the PNG renderer); all unit-tested.
 
-const VERSION = "0.6.1";
+const VERSION = "0.6.2";
 const ppro = require("premierepro");
 const uxp = require("uxp");
 const fsStore = uxp.storage.localFileSystem;
@@ -72,7 +72,21 @@ function log(msg) {
   el.scrollTop = el.scrollHeight;
   diskLog(line);
 }
-function setStatus(msg) { $("status").textContent = msg; $("status").setAttribute("title", msg); log(msg); }
+// The footer line. With nothing to say it shows the idle line (name, version, maker) in the dim colour instead of an empty bar.
+// statusMsg is the real message ("" when idle): read that, not the element's text.
+const IDLE_STATUS = "Shot Toolkit v" + VERSION + " \u00B7 Purple Daddy";
+let statusMsg = "";
+function showStatus(msg) {
+  statusMsg = String(msg === undefined || msg === null ? "" : msg);
+  const el = $("status");
+  el.textContent = statusMsg || IDLE_STATUS;
+  el.setAttribute("title", statusMsg || IDLE_STATUS);
+  cls(el, "idle", !statusMsg);
+}
+function setStatus(msg) { showStatus(msg); if (statusMsg) log(statusMsg); }
+// "3 markers", "1 marker"; plw gives the word alone
+const plw = (n, word, many) => (Math.abs(Number(n)) === 1 ? word : (many || word + "s"));
+const plural = (n, word, many) => n + " " + plw(n, word, many);
 // anything that throws outside a handled path still reaches the log file
 try {
   window.addEventListener("error", (e) => { try { log("Panel error: " + (e && (e.message || (e.error && e.error.message)) || e)); } catch (x) { /* */ } });
@@ -232,7 +246,7 @@ async function autoPickTrack(seq) {
     best = c; cut = i;
   }
   setCutTrack(cut, seq.name);
-  setStatus("Cut = V" + (cut + 1) + " (" + best + " clips)");
+  log("Cut = V" + (cut + 1) + " (" + plural(best, "clip") + ")");
 }
 // the cut track is remembered per sequence
 function setCutTrack(t, seqName) {
@@ -260,7 +274,7 @@ async function refreshSeq() {
     const shots = seqMarkers.filter((m) => Act.fields(m).shot).length;
     const io = await inOut(seq);
     probeAt = secs(await safe(() => seq.getPlayerPosition()));
-    $("seqMeta").textContent = seqMarkers.length + " markers · " + shots + " with a shot code" + (io ? " · In " + tc(ctx, io.in) + " Out " + tc(ctx, io.out) : "");
+    $("seqMeta").textContent = plural(seqMarkers.length, "marker") + " · " + shots + " with a shot code" + (io ? " · In " + tc(ctx, io.in) + " Out " + tc(ctx, io.out) : "");
     seqRange = io;
     await refreshUsed(ctx, seqMarkers);
     try { await pickPngTrack(ctx, false); } catch (e) { log("overlay track: " + errMsg(e)); }
@@ -271,7 +285,8 @@ async function refreshSeq() {
 let seqRange = null;
 
 // ------------------------------------------------------------------ pages, tabs, text size
-const PAGE_DEFAULT = "shots";
+// the page a first run lands on (Add \u203A New shots); a saved page wins
+const PAGE_DEFAULT = "newcodes";
 function pageEl(name) { return document.getElementById("pg-" + name); }
 // add/remove a class without classList.toggle's second argument (kept simple for UXP)
 function cls(el, name, on) { if (!el) return; if (on) el.classList.add(name); else el.classList.remove(name); }
@@ -296,7 +311,7 @@ function showPage(name) {
   renderNav(name);
   if (!same) {
     $("results").classList.add("hidden");
-    $("status").textContent = "";
+    showStatus("");
     try { $("body").scrollTop = 0; } catch (e) { /* not scrollable yet */ }
   }
   if (name === "edittext") showEditMode();
@@ -553,7 +568,7 @@ function updateSample() {
   if (!el || !el.getAttribute("data-verb")) return;
   const spec = readSpec(name);
   const r = Act.plan(seqMarkers, spec);
-  if (name === "matchlist") $("mfCount").textContent = "Codes listed: " + Act.parseList(el.querySelector(".f-list").value).length + (r.ignored.length ? " · " + r.ignored.length + " line(s) with no shot code" : "");
+  if (name === "matchlist") $("mfCount").textContent = "Codes listed: " + Act.parseList(el.querySelector(".f-list").value).length + (r.ignored.length ? " · " + plural(r.ignored.length, "line") + " with no shot code" : "");
   chgLast = r;
   const key = chgKeyOf(name, spec);
   if (key !== chgKey) { chgKey = key; chgSkip = new Set(); }
@@ -588,7 +603,7 @@ function updateSample() {
     }
     if (r.changes.length > 300) hintRow("… and " + (r.changes.length - 300) + " more, all included");
   }
-  $("sampCount").textContent = [r.errors.length || !r.notFound.length ? "" : r.notFound.length + " not found", r.errors.length || !r.dupes.length ? "" : r.dupes.length + " code(s) on more than one marker"].filter(Boolean).join(" · ");
+  $("sampCount").textContent = [r.errors.length || !r.notFound.length ? "" : r.notFound.length + " not found", r.errors.length || !r.dupes.length ? "" : plural(r.dupes.length, "code") + " on more than one marker"].filter(Boolean).join(" · ");
   if (spec.rangeMissing) $("sampCount").textContent = "No In and Out on the sequence: set them, then ↻";
   chgButton(r);
   syncSwatches();
@@ -620,7 +635,7 @@ async function applyChanges(ctx, changes, label) {
       if (c.after.color !== c.before.color && typeof m.mk.createSetColorByIndexAction === "function") acts.push(m.mk.createSetColorByIndexAction(Number(c.after.color)));
     }
     return acts;
-  }, label + " (" + todo.length + " markers)");
+  }, label + " (" + plural(todo.length, "marker") + ")");
   return { applied: todo.length, missed };
 }
 
@@ -647,16 +662,16 @@ async function runAction(nameArg) {
     // each change remembers where its marker was and what kind it was: the undo finds it again by that
     const done = r.changes.filter((c) => !missed.includes(c)).map((c) => Object.assign({}, c, { start: seqMarkers[c.i].start, loc: Act.isLocator(seqMarkers[c.i]) }));
     lastUndo = { label: title, changes: done, page: name, seqKey: seqId(ctx.seq), seqName: ctx.seq.name };
-    const lines = [{ kind: "ok", text: "Done: " + applied + " marker(s) updated." }];
+    const lines = [{ kind: "ok", text: "Done: " + plural(applied, "marker") + " updated." }];
     for (const c of done.slice(0, 4)) lines.push({ kind: "", text: (c.before.name || "(no name)").replace(/\s+/g, " ").slice(0, 48) + "  →  " + (c.after.name !== c.before.name ? (c.after.name || "").replace(/\s+/g, " ").slice(0, 48) : c.after.color !== c.before.color ? Act.colorName(c.after.color) : "comments changed") });
     if (done.length > 4) lines.push({ kind: "", text: "… and " + (done.length - 4) + " more (see the log)" });
-    if (missed.length) lines.push({ kind: "warn", text: missed.length + " marker(s) changed since the read and were left alone: ↻ and run again" });
+    if (missed.length) lines.push({ kind: "warn", text: plural(missed.length, "marker") + " changed since the read and " + (missed.length === 1 ? "was" : "were") + " left alone: ↻ and run again" });
     if (r.notFound.length) lines.push({ kind: "warn", text: "Not found (" + r.notFound.length + "): " + r.notFound.join(", ") });
     if (r.dupes.length) lines.push({ kind: "warn", text: "On more than one marker: " + r.dupes.join(", ") });
     if (r.ignored.length) lines.push({ kind: "warn", text: "No shot code on these lines: " + r.ignored.join(", ") });
     showResult(lines, [{ label: "Undo this", fn: () => undoLast() }]);
     for (const c of done) log("  " + (c.before.name || "(no name)").replace(/\s+/g, " ").slice(0, 70) + "  ->  " + c.after.name.replace(/\s+/g, " ").slice(0, 70) + (c.after.color !== c.before.color ? " [" + Act.colorName(c.after.color) + "]" : ""));
-    setStatus(title + ": " + applied + " marker(s) updated. Edit › Undo in Premiere or the undo link puts them back.");
+    setStatus(title + ": " + plural(applied, "marker") + " updated. Edit › Undo in Premiere or the undo link puts them back.");
     seqMarkers = await readMarkers(ctx.seq);
     updateSample();
   });
@@ -704,9 +719,9 @@ async function undoLast() {
     }
     lastUndo = null;
     const parts = [];
-    if (undone) parts.push(undone + " marker(s) put back");
-    if (removed) parts.push(removed + " new marker(s) removed");
-    if (pngOff) parts.push(pngOff + " PNG overlay(s) taken off V" + (u.overlays.track + 1));
+    if (undone) parts.push(plural(undone, "marker") + " put back");
+    if (removed) parts.push(removed + " new " + plw(removed, "marker") + " removed");
+    if (pngOff) parts.push(plural(pngOff, "PNG overlay") + " taken off V" + (u.overlays.track + 1));
     showResult([{ kind: "ok", text: "Undone: " + (parts.join(", ") || "nothing to put back") + "." }]
       .concat(pngOff ? [{ kind: "", text: "The PNG files and their bin items were left where they are." }] : [])
       .concat(pngWhy ? [{ kind: "warn", text: "Markers are back, but the PNG overlays could not be removed: " + pngWhy }] : [])
@@ -759,12 +774,12 @@ async function scan() {
     const flagged = p.jobs.filter((j) => realFlags(j).length).length;
     const locOnly = p.jobs.filter((j) => j.origin === "marker").length;
     const lost = p.skipped.filter((s) => Core.findShotCode(s.what));
-    const lines = [{ kind: "ok", text: p.jobs.length + " shot codes on " + clips.length + " clips + " + markers.length + " markers." }];
+    const lines = [{ kind: "ok", text: plural(p.jobs.length, "shot code") + " on " + plural(clips.length, "clip") + " + " + plural(markers.length, "marker") + "." }];
     if (flagged) lines.push({ kind: "warn", text: flagged + " to check (marked in the list)." });
     if (locOnly) lines.push({ kind: "", text: locOnly + " have a locator but no spanner: their length is the clip under the locator." });
-    if (lost.length) lines.push({ kind: "warn", text: lost.length + " coded marker(s) left out of the captions: " + lost.map((s) => s.what.replace(/^marker /, "")).join(", ") });
+    if (lost.length) lines.push({ kind: "warn", text: lost.length + " coded " + plw(lost.length, "marker") + " left out of the captions: " + lost.map((s) => s.what.replace(/^marker /, "")).join(", ") });
     showResult(lines, [{ label: "Export captions", fn: () => { showPage("captions"); } }]);
-    setStatus("Found " + p.jobs.length + " shot codes on " + clips.length + " clips + " + markers.length + " markers: " + p.jobs.filter((j) => j.state === "dup").length + " duplicate span, " + p.skipped.length + " skipped.");
+    setStatus("Found " + plural(p.jobs.length, "shot code") + " on " + plural(clips.length, "clip") + " + " + plural(markers.length, "marker") + ": " + plural(p.jobs.filter((j) => j.state === "dup").length, "duplicate span") + ", " + p.skipped.length + " skipped.");
     if (lost.length) log("Not in the captions (" + lost.length + "): " + lost.map((s) => s.what.replace(/^marker /, "") + " (" + s.why + ")").join("; "));
   });
 }
@@ -806,12 +821,12 @@ async function exportSrt() {
     // named after the sequence that was just read, keeping letters of any script (only characters a file name cannot hold go)
     const seqName = Core.safeName(ctx.seq.name || "sequence").slice(0, 60) || "sequence";
     const where = await writeToDesktop("ShotCodes_" + seqName + ".srt", r.text);
-    const lines = [{ kind: "ok", text: "Wrote " + r.count + " captions to " + where }];
+    const lines = [{ kind: "ok", text: "Wrote " + plural(r.count, "caption") + " to " + where }];
     if (r.trimmed.length) lines.push({ kind: "warn", text: r.trimmed.length + " shortened so they do not overlap the next shot" });
-    if (r.merged.length) lines.push({ kind: "warn", text: r.merged.length + " span(s) carry two codes (both shown): " + r.merged.join(", ") });
-    if (r.dropped.length) lines.push({ kind: "", text: r.dropped.length + " repeat(s) of the same marker kept once" });
+    if (r.merged.length) lines.push({ kind: "warn", text: plural(r.merged.length, "span") + (r.merged.length === 1 ? " carries" : " carry") + " two codes (both shown): " + r.merged.join(", ") });
+    if (r.dropped.length) lines.push({ kind: "", text: plural(r.dropped.length, "repeat") + " of the same marker kept once" });
     showResult(lines, []);
-    setStatus("Wrote " + r.count + " captions to " + where + (r.trimmed.length ? " · " + r.trimmed.length + " shortened" : "") + (r.merged.length ? " · " + r.merged.length + " two-code spans" : "") + (r.dropped.length ? " · " + r.dropped.length + " repeats dropped" : ""));
+    setStatus("Wrote " + plural(r.count, "caption") + " to " + where + (r.trimmed.length ? " · " + r.trimmed.length + " shortened" : "") + (r.merged.length ? " · " + plural(r.merged.length, "two-code span") : "") + (r.dropped.length ? " · " + plural(r.dropped.length, "repeat") + " dropped" : ""));
     if (r.merged.length) log("Two codes on one span: " + r.merged.join(", "));
     if (r.trimmed.length) log("Shortened (ran into the next shot): " + r.trimmed.join(", "));
   });
@@ -873,6 +888,8 @@ function updateFormatUi() {
   chkText("chkScope", "One count for all shots (not one per " + L + ")");
   const pr = pageEl("rules");
   pr.setAttribute("data-title", L.charAt(0).toUpperCase() + L.slice(1) + " rules"); pr.setAttribute("data-sub", "The " + L + ", read from the clip name");
+  // every link to the rules page carries the words on that page's chip
+  for (const l of $$('.goto[data-goto="rules"]')) l.textContent = pr.getAttribute("data-title");
   if (currentPage() === "rules") { $("pgTitle").textContent = pr.getAttribute("data-title"); $("pgSub").textContent = pr.getAttribute("data-sub"); }
   $("pngFolderHint").textContent = "PNGs are written to <folder>/" + (f.ep ? "<episode>/" : "") + "Shot ID Images/<sequence> <date>/ and imported from there into the bin (the bin the track's PNGs already live in, if there is one).";
 }
@@ -962,7 +979,7 @@ function numberProposal() {
   cls($("numInfo"), "warnc", clash);
   $("numInfo").textContent = txt;
 }
-const STATE_TEXT = { ok: "new", "needs-tag": "no tag", dup: "TAKEN", "num-taken": "NUMBER TAKEN", "bad-code": "bad code", "no-room": "NO ROOM" };
+const STATE_TEXT = { ok: "new", "needs-tag": "no tag", dup: "taken", "num-taken": "number taken", "bad-code": "bad code", "no-room": "no room" };
 let probeAt = null;         // playhead time at the last read (the "next shot id" sample is for a shot there)
 const rowNotes = (r) => Core.markerNotes("", r.note || "");
 // the colour a new marker of this row gets (null = Premiere's default)
@@ -1036,7 +1053,7 @@ async function queueRows(ctx, rows) {
   numberProposal(); renderProposal();
   const noTag = proposal.filter((r) => r.include && r.state === "needs-tag").length;
   const bad = proposal.filter((r) => r.include && ["dup", "num-taken", "bad-code", "no-room"].includes(r.state)).length;
-  setStatus("Queued " + added + " shot(s)" + (skipped ? ", " + skipped + " already in the list" : "") + (coded.length ? ". " + coded.length + " already have a shot code (" + coded.slice(0, 3).join(", ") + (coded.length > 3 ? ", …" : "") + "): left unticked, tick a row to add another" : "") + (noTag ? ". " + noTag + " need " + (missingWhat() === "episode" ? "the episode: type it on Add › New shots" : "a " + tagLabel() + ": type it in the row") : "") + (bad ? ". " + bad + " in red need a look" : "") + ".");
+  setStatus("Queued " + plural(added, "shot") + (skipped ? ", " + skipped + " already in the list" : "") + (coded.length ? ". " + coded.length + " already have a shot code (" + coded.slice(0, 3).join(", ") + (coded.length > 3 ? ", …" : "") + "): left unticked, tick a row to add another" : "") + (noTag ? ". " + noTag + " need " + (missingWhat() === "episode" ? "the episode: type it on Add › New shots" : "a " + tagLabel() + ": type it in the row") : "") + (bad ? ". " + bad + " in red need a look" : "") + ".");
 }
 async function clipAtPlayhead(ctx) {
   const at = await ctx.seq.getPlayerPosition();
@@ -1123,11 +1140,11 @@ async function fromCsv(pathArg) {
       return { start: x.start, end: x.end, sourceName: c ? c.source : "", clipName: c ? c.name : "", tag: x.tag, preset: x.code, note: x.note, origin: "file" };
     });
     await queueRows(ctx, rows);
-    if (r.errors.length) log("CSV: " + r.errors.length + " row(s) skipped, see above");
+    if (r.errors.length) log("CSV: " + plural(r.errors.length, "row") + " skipped, see above");
     const said = [];
-    if (r.errors.length) said.push(r.errors.length + " row(s) could not be read");
-    if ((r.warnings || []).length) said.push(r.warnings.length + " code(s) in the file are not in this project's form and get a new code");
-    if (said.length) setStatus($("status").textContent + " " + said.join("; ") + " (see the log).");
+    if (r.errors.length) said.push(plural(r.errors.length, "row") + " could not be read");
+    if ((r.warnings || []).length) said.push(plural(r.warnings.length, "code") + " in the file " + (r.warnings.length === 1 ? "is" : "are") + " not in this project's form and " + (r.warnings.length === 1 ? "gets" : "get") + " a new code");
+    if (said.length) setStatus((statusMsg ? statusMsg + " " : "") + said.join("; ") + " (see the log).");
   });
 }
 // The taken-codes file is kept (name, time and text) in the panel's stored settings, so it survives a reload, and the
@@ -1140,7 +1157,7 @@ function rebuildUsed() {
   const key = f ? JSON.stringify(Core.getFormat()) + "|" + f.at : "";
   if (key !== usedKey) { usedKey = key; usedExtra = f ? Core.findAllShotCodes(String(f.text || "")) : []; }
   const day = f ? new Date(f.at).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "";
-  const line = f ? usedExtra.length + " codes from " + f.name + " (loaded " + day + ") are kept free" + (f.capped ? ", from the codes in a long file" : "") + (f.session ? ". This list is for this session only: it was too large to store" : "") : "";
+  const line = f ? plural(usedExtra.length, "code") + " from " + f.name + " (loaded " + day + ")" + (usedExtra.length === 1 ? " is" : " are") + " kept free" + (f.capped ? ", from the codes in a long file" : "") + (f.session ? ". This list is for this session only: it was too large to store" : "") : "";
   $("usedLine").textContent = line;
   cls($("usedForget"), "hidden", !f);
   $("usedInfo").textContent = f ? line + "." : USED_HINT;
@@ -1395,7 +1412,7 @@ async function findPngItems(ctx, binInfo, byCode, binOnly) {
     out[code] = pick;
     if (pick.where === "root") loose.push(pick);
   }
-  if (loose.length) transact(ctx.project, () => loose.map((x) => binInfo.bin.createMoveItemAction(x.raw, binInfo.bin)), "move " + loose.length + " PNGs into the bin");
+  if (loose.length) transact(ctx.project, () => loose.map((x) => binInfo.bin.createMoveItemAction(x.raw, binInfo.bin)), "move " + plural(loose.length, "PNG") + " into the bin");
   return out;
 }
 
@@ -1447,7 +1464,7 @@ async function makeOverlays(ctx, shots) {
   for (let i = 0; i < todo.length; i++) {
     const j = todo[i];
     if (byCode[j.code]) continue;
-    $("status").textContent = "PNG " + (i + 1) + " of " + todo.length + ": " + j.code;
+    showStatus("PNG " + (i + 1) + " of " + todo.length + ": " + j.code);
     await pause();
     const pos = pngPos(j.code, j.sub, canvas.w, canvas.h);
     const bytes = Png.render({ code: j.code, sub: j.sub || "", x: pos.x, y: pos.y, width: canvas.w, height: canvas.h });
@@ -1455,18 +1472,18 @@ async function makeOverlays(ctx, shots) {
     fsx().writeFileSync(path, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
     byCode[j.code] = path; paths.push(path);
   }
-  log("Wrote " + paths.length + " PNG(s) to " + folder);
+  log("Wrote " + plural(paths.length, "PNG") + " to " + folder);
 
   const binInfo = await overlayBin(ctx, onTrack);
   out.binPath = binInfo.path.replace(/^\//, ""); if (binInfo.how) log("Bin " + out.binPath + ": " + binInfo.how);
-  $("status").textContent = "Importing " + paths.length + " PNG(s)…";
+  showStatus("Importing " + plural(paths.length, "PNG") + "…");
   // a PNG already imported from this very path (made again within the minute) is used as it is
   const have = await findPngItems(ctx, binInfo, byCode, true);
   const fresh = paths.filter((pth) => !Object.keys(have).some((c) => byCode[c] === pth));
   if (fresh.length) await ctx.project.importFiles(fresh, true, binInfo.bin, false);
   const items = await findPngItems(ctx, binInfo, byCode, false);
   const lost = Object.keys(byCode).filter((c) => !items[c]);
-  if (lost.length) throw new Error("Premiere did not show the imported PNG(s) in the project: " + lost.join(", ") + ". The files are in " + folder);
+  if (lost.length) throw new Error("Premiere did not show the imported " + plw(lost.length, "PNG") + " in the project: " + lost.join(", ") + ". The files are in " + folder);
 
   // a still takes its length from the item's In/Out: set it, then overwrite onto the track. A code that is on two
   // shots uses one file twice, so the work goes in rounds where every item appears once.
@@ -1484,7 +1501,7 @@ async function makeOverlays(ctx, shots) {
   let after = await readClips(ctx.seq, track);
   const fixes = todo.map((j) => ({ j, c: find(after, j) })).filter((x) => x.c && Math.abs(x.c.end - x.j.end) > frame * 0.4);
   if (fixes.length) {
-    try { transact(ctx.project, () => fixes.map(({ j, c }) => c.ti.createSetEndAction(mkTick(j.endTicks, j.end))), "trim " + fixes.length + " PNG overlay(s) to the shot"); }
+    try { transact(ctx.project, () => fixes.map(({ j, c }) => c.ti.createSetEndAction(mkTick(j.endTicks, j.end))), "trim " + plural(fixes.length, "PNG overlay") + " to the shot"); }
     catch (e) { log("Could not trim: " + errMsg(e)); }
     after = await readClips(ctx.seq, track);
   }
@@ -1493,23 +1510,23 @@ async function makeOverlays(ctx, shots) {
     const scaled = [];
     for (const j of todo) { const c = find(after, j); const prm = c ? await safe(() => motionParam(c.ti, "scale")) : null; if (prm) scaled.push(prm); }
     try {
-      if (scaled.length !== todo.length) throw new Error("no Scale on " + (todo.length - scaled.length) + " clip(s)");
-      transact(ctx.project, () => scaled.map((prm) => prm.createSetValueAction(prm.createKeyframe(canvas.scale), true)), "scale " + scaled.length + " PNG overlay(s) to " + canvas.scale + " %");
-      log("Scaled " + scaled.length + " PNG overlay(s) to " + canvas.scale + " % for the sequence's frame size");
+      if (scaled.length !== todo.length) throw new Error("no Scale on " + plural(todo.length - scaled.length, "clip"));
+      transact(ctx.project, () => scaled.map((prm) => prm.createSetValueAction(prm.createKeyframe(canvas.scale), true)), "scale " + plural(scaled.length, "PNG overlay") + " to " + canvas.scale + " %");
+      log("Scaled " + plural(scaled.length, "PNG overlay") + " to " + canvas.scale + " % for the sequence's frame size");
     } catch (e) { out.warnings.push("This sequence is not 1920×1080: set Scale to " + canvas.scale + " % on the new overlays (it could not be set here: " + errMsg(e) + ")"); }
   }
   for (const j of todo) {
     const c = find(after, j);
     if (!c) { out.warnings.push(j.code + " did not land on V" + (track + 1)); continue; }
     out.placed.push({ name: c.name, start: c.start });
-    if (Math.abs(c.end - j.end) > frame * 0.4) out.warnings.push(j.code + " ends " + Math.round((c.end - j.end) / frame) + " frame(s) off the shot: trim it by hand");
+    if (Math.abs(c.end - j.end) > frame * 0.4) out.warnings.push(j.code + " ends " + plural(Math.round((c.end - j.end) / frame), "frame") + " off the shot: trim it by hand");
   }
   return out;
 }
 function overlayLines(res) {
   const lines = [];
   const n = (st) => res.planned.filter((p) => p.state === st);
-  if (res.placed.length) lines.push({ kind: "ok", text: res.placed.length + " PNG overlay(s) on V" + (res.track + 1) + ", checked to the frame." });
+  if (res.placed.length) lines.push({ kind: "ok", text: plural(res.placed.length, "PNG overlay") + " on V" + (res.track + 1) + ", checked to the frame." });
   if (res.folder) lines.push({ kind: "", text: "Files: " + res.folder });
   if (res.binPath) lines.push({ kind: "", text: "Bin: " + res.binPath });
   if (n("exists").length) lines.push({ kind: "", text: n("exists").length + " already had a PNG (on the track, or on the other overlay track)." });
@@ -1567,7 +1584,7 @@ async function checkOverlays() {
     pngPlan = Core.planOverlays(shots, await readClips(ctx.seq, pngTrack));
     await markOnOtherTrack(ctx, pngPlan, pngTrack); renderPngPlan();
     const n = (st) => pngPlan.filter((p) => p.state === st).length;
-    showResult([{ kind: n("new") ? "ok" : "warn", text: n("new") + " shot(s) would get a PNG on V" + (pngTrack + 1) + "." }, { kind: "", text: n("exists") + " already have one (on this track or the other overlay track)." }]
+    showResult([{ kind: n("new") ? "ok" : "warn", text: plural(n("new"), "shot") + " would get a PNG on V" + (pngTrack + 1) + "." }, { kind: "", text: n("exists") + " already have one (on this track or the other overlay track)." }]
       .concat(n("blocked") ? [{ kind: "warn", text: n("blocked") + " cannot: the track is not free there (see the list)." }] : []), []);
     setStatus("PNG check on V" + (pngTrack + 1) + ": " + n("new") + " to make, " + n("exists") + " there, " + n("blocked") + " blocked");
   });
@@ -1641,10 +1658,10 @@ async function moveOnScreen() {
       jobs.push({ prm, x: v.x + (frac ? dx / W : dx), y: v.y + (frac ? dy / H : dy) });
     }
     if (!jobs.length) throw new Error("Could not read the Motion position of those clips");
-    transact(ctx.project, () => jobs.map((j) => j.prm.createSetValueAction(j.prm.createKeyframe(new ppro.PointF(j.x, j.y)), true)), "move " + jobs.length + " PNG overlay(s) on screen");
-    showResult([{ kind: "ok", text: jobs.length + " PNG overlay(s) moved " + dx + " across, " + dy + " down on screen." }].concat(jobs.length < list.length ? [{ kind: "warn", text: (list.length - jobs.length) + " had no readable position and were left." }] : [])
+    transact(ctx.project, () => jobs.map((j) => j.prm.createSetValueAction(j.prm.createKeyframe(new ppro.PointF(j.x, j.y)), true)), "move " + plural(jobs.length, "PNG overlay") + " on screen");
+    showResult([{ kind: "ok", text: plural(jobs.length, "PNG overlay") + " moved " + dx + " across, " + dy + " down on screen." }].concat(jobs.length < list.length ? [{ kind: "warn", text: (list.length - jobs.length) + " had no readable position and were left." }] : [])
       .concat([{ kind: "", text: "Edit › Undo in Premiere puts them back." }]), []);
-    setStatus("Moved " + jobs.length + " PNG overlay(s) on screen by " + dx + ", " + dy);
+    setStatus("Moved " + plural(jobs.length, "PNG overlay") + " on screen by " + dx + ", " + dy);
   });
 }
 async function moveToTrack() {
@@ -1659,16 +1676,16 @@ async function moveToTrack() {
     const clash = list.filter((c) => there.some((t) => Core.overlaps(t.start, t.end, c.start, c.end)));
     if (clash.length) throw new Error("V" + (target + 1) + " is not free under " + clash.length + " of them (first: " + clash[0].name + " at " + tc(ctx, clash[0].start) + "). Nothing was moved.");
     const ed = ppro.SequenceEditor.getEditor(ctx.seq);
-    transact(ctx.project, () => list.map((c) => ed.createCloneTrackItemAction(c.ti, ppro.TickTime.createWithSeconds(0), target - pngTrack, 0, true, false)), "copy " + list.length + " PNG overlay(s) to V" + (target + 1));
+    transact(ctx.project, () => list.map((c) => ed.createCloneTrackItemAction(c.ti, ppro.TickTime.createWithSeconds(0), target - pngTrack, 0, true, false)), "copy " + plural(list.length, "PNG overlay") + " to V" + (target + 1));
     const now = await readClips(ctx.seq, target);
     const landed = list.filter((c) => now.some((t) => t.name === c.name && Math.abs(t.start - c.start) < 1e-3 && Math.abs(t.end - c.end) < 1e-3));
     if (landed.length !== list.length) throw new Error("Only " + landed.length + " of " + list.length + " copies landed on V" + (target + 1) + ", so the originals were left on V" + (pngTrack + 1) + ". Edit › Undo removes the copies.");
     const from = pngTrack;
     const fresh = (await readClips(ctx.seq, from)).filter((c) => list.some((l) => l.name === c.name && Math.abs(l.start - c.start) < 1e-3));
-    await removeTrackClips(ctx, fresh.map((c) => c.ti), "remove " + fresh.length + " PNG overlay(s) from V" + (from + 1));
+    await removeTrackClips(ctx, fresh.map((c) => c.ti), "remove " + plural(fresh.length, "PNG overlay") + " from V" + (from + 1));
     if ($("mvScope").value === "all") { setPngTrack(target); pngTrackNote = ""; }
-    showResult([{ kind: "ok", text: list.length + " PNG overlay(s) moved from V" + (from + 1) + " to V" + (target + 1) + "." }, { kind: "", text: "Two steps in Premiere's Edit › Undo (copy, then remove)." }], []);
-    setStatus("Moved " + list.length + " PNG overlay(s) from V" + (from + 1) + " to V" + (target + 1));
+    showResult([{ kind: "ok", text: plural(list.length, "PNG overlay") + " moved from V" + (from + 1) + " to V" + (target + 1) + "." }, { kind: "", text: "Two steps in Premiere's Edit › Undo (copy, then remove)." }], []);
+    setStatus("Moved " + plural(list.length, "PNG overlay") + " from V" + (from + 1) + " to V" + (target + 1));
     updatePngUi();
   });
 }
@@ -1685,9 +1702,9 @@ async function moveInTime() {
     if (list.some((c) => c.start + by < -1e-6)) throw new Error("That would move a clip before the start of the sequence");
     // later: move the last one first, so no clip ever lands on its neighbour mid-way
     const order = list.slice().sort((a, b) => (by > 0 ? b.start - a.start : a.start - b.start));
-    transact(ctx.project, () => order.map((c) => c.ti.createMoveAction(ppro.TickTime.createWithSeconds(by))), "move " + list.length + " PNG overlay(s) by " + frames + " frame(s)");
-    showResult([{ kind: "ok", text: list.length + " PNG overlay(s) moved " + Math.abs(frames) + " frame(s) " + (frames > 0 ? "later" : "earlier") + "." }, { kind: "", text: "Edit › Undo in Premiere puts them back." }], []);
-    setStatus("Moved " + list.length + " PNG overlay(s) by " + frames + " frame(s)" + (all.length !== list.length ? " (" + (all.length - list.length) + " others left)" : ""));
+    transact(ctx.project, () => order.map((c) => c.ti.createMoveAction(ppro.TickTime.createWithSeconds(by))), "move " + plural(list.length, "PNG overlay") + " by " + plural(frames, "frame"));
+    showResult([{ kind: "ok", text: plural(list.length, "PNG overlay") + " moved " + plural(Math.abs(frames), "frame") + " " + (frames > 0 ? "later" : "earlier") + "." }, { kind: "", text: "Edit › Undo in Premiere puts them back." }], []);
+    setStatus("Moved " + plural(list.length, "PNG overlay") + " by " + plural(frames, "frame") + (all.length !== list.length ? " (" + (all.length - list.length) + " others left)" : ""));
   });
 }
 
@@ -1704,7 +1721,7 @@ async function createMarkers() {
     if (!cfg.mkSpan && !cfg.mkLoc && !cfg.mkPng) throw new Error("Tick at least one thing to make (step 2)");
     if (cfg.mkPng && !cfg.mkSpan && !cfg.mkLoc) throw new Error("A PNG alone does not record the code in the sequence: tick spanner or locator too. The Overlays page makes PNGs for shots that already have markers.");
     const bad = todo.filter((r) => r.state !== "ok");
-    if (bad.length) { renderProposal(); throw new Error(bad.length + " row(s) need attention (no " + missingWhat() + ", no room, code already taken, or bad code). Fix them or untick."); }
+    if (bad.length) { renderProposal(); throw new Error(plural(bad.length, "row") + (bad.length === 1 ? " needs" : " need") + " attention (no " + missingWhat() + ", no room, code already taken, or bad code). Fix them or untick."); }
     const seen = new Set();
     for (const r of todo) { if (seen.has(r.finalCode) || usedBase.has(r.finalCode)) throw new Error("Duplicate code " + r.finalCode + ", nothing was written"); seen.add(r.finalCode); }
     const seqName = ctx.seq.name;
@@ -1751,7 +1768,7 @@ async function createMarkers() {
           }
         }
         return acts;
-      }, "add " + todo.length + " shot(s)");
+      }, "add " + plural(todo.length, "shot"));
       // colours for the new markers (they only exist after the first transaction), and a check they are all there
       const again = await readMarkers(ctx.seq);
       const usedM = new Set(), paint = [];
@@ -1762,7 +1779,7 @@ async function createMarkers() {
         if (a.color !== null && hit.color !== a.color && typeof hit.mk.createSetColorByIndexAction === "function") paint.push({ hit, color: a.color });
       }
       if (paint.length) {
-        try { transact(ctx.project, () => paint.map((p) => p.hit.mk.createSetColorByIndexAction(p.color)), "colour " + paint.length + " new marker(s)"); }
+        try { transact(ctx.project, () => paint.map((p) => p.hit.mk.createSetColorByIndexAction(p.color)), "colour " + paint.length + " new " + plw(paint.length, "marker")); }
         catch (e) { log("Could not colour the new markers: " + errMsg(e)); lines.push({ kind: "warn", text: "The markers were made but could not be coloured." }); }
       }
     }
@@ -1781,12 +1798,12 @@ async function createMarkers() {
     const spans = added.filter((a) => !a.loc).length + changes.length, locs = added.filter((a) => a.loc).length;
     proposal = []; renderProposal(); epOverride = "";
     const head = [{ kind: "ok", text: "Done: " + first + (todo.length > 1 ? " … " + last : "") }];
-    if (spans) head.push({ kind: "", text: spans + " spanner(s)" + (changes.length ? " (" + changes.length + " existing marker(s) named)" : "") + (locs ? ", " + locs + " locator(s)" : "") });
-    else if (locs) head.push({ kind: "", text: locs + " locator(s)" });
+    if (spans) head.push({ kind: "", text: plural(spans, "spanner") + (changes.length ? " (" + changes.length + " existing " + plw(changes.length, "marker") + " named)" : "") + (locs ? ", " + plural(locs, "locator") : "") });
+    else if (locs) head.push({ kind: "", text: plural(locs, "locator") });
     if (lost.length) head.push({ kind: "warn", text: "Not found after writing (Premiere drops a marker identical to one already there): " + lost.join(", ") });
     const all = head.concat(png ? overlayLines(png) : []).concat(lines);
     showResult(all, [{ label: "Undo this", fn: () => undoLast() }]);
-    setStatus("Added " + first + (todo.length > 1 ? " … " + last : "") + ": " + spans + " spanner(s), " + locs + " locator(s)" + (png ? ", " + png.placed.length + " PNG(s) on V" + (png.track + 1) : "") + ".");
+    setStatus("Added " + first + (todo.length > 1 ? " … " + last : "") + ": " + plural(spans, "spanner") + ", " + plural(locs, "locator") + (png ? ", " + plural(png.placed.length, "PNG") + " on V" + (png.track + 1) : "") + ".");
     await refreshSeq();
   });
 }
@@ -1881,6 +1898,7 @@ cfgToInputs();
 rebuildUsed();
 $("usedForget").addEventListener("click", forgetUsed);
 $("ver").textContent = "v" + VERSION;
+showStatus("");
 
 for (const it of $$(".goto")) it.addEventListener("click", () => showPage(it.getAttribute("data-goto")));
 for (const b of $$("#sizeBtns [data-zoom]")) b.addEventListener("click", () => setZoom(Number(b.getAttribute("data-zoom"))));
@@ -1947,7 +1965,7 @@ function driveRead(file) { try { return JSON.parse(require("fs").readFileSync(DR
 function driveWrite(obj) { try { require("fs").writeFileSync(DRIVE_DIR + "/result.json", JSON.stringify(obj, null, 1)); } catch (e) { log("Drive: cannot write result (" + errMsg(e) + ")"); } }
 function driveState() {
   return {
-    version: VERSION, page: currentPage(), sequence: $("seqName").textContent, fps: ctxCache ? ctxCache.fps : null, dropFrame: ctxCache ? !!ctxCache.df : null, displayFormat: ctxCache ? String(ctxCache.vdf) : null, displayFormats: (() => { const S = ppro.SequenceSettings || {}, o = {}; for (const k of ["VIDEO_DISPLAY_FORMAT_2997", "VIDEO_DISPLAY_FORMAT_2997_NON_DROP", "VIDEO_DISPLAY_FORMAT_23976", "VIDEO_DISPLAY_FORMAT_25", "VIDEO_DISPLAY_FORMAT_FRAMES"]) o[k.replace("VIDEO_DISPLAY_FORMAT_", "")] = String(S[k]); return o; })(), playheadTc: (ctxCache && probeAt !== null) ? tc(ctxCache, probeAt) : null, meta: $("seqMeta").textContent, status: $("status").textContent,
+    version: VERSION, page: currentPage(), sequence: $("seqName").textContent, fps: ctxCache ? ctxCache.fps : null, dropFrame: ctxCache ? !!ctxCache.df : null, displayFormat: ctxCache ? String(ctxCache.vdf) : null, displayFormats: (() => { const S = ppro.SequenceSettings || {}, o = {}; for (const k of ["VIDEO_DISPLAY_FORMAT_2997", "VIDEO_DISPLAY_FORMAT_2997_NON_DROP", "VIDEO_DISPLAY_FORMAT_23976", "VIDEO_DISPLAY_FORMAT_25", "VIDEO_DISPLAY_FORMAT_FRAMES"]) o[k.replace("VIDEO_DISPLAY_FORMAT_", "")] = String(S[k]); return o; })(), playheadTc: (ctxCache && probeAt !== null) ? tc(ctxCache, probeAt) : null, meta: $("seqMeta").textContent, status: statusMsg,
     viewAll: "", sample: { before: $("sampBefore").textContent, after: $("sampAfter").textContent, count: $("sampCount").textContent, button: $("btnAct").disabled ? "disabled" : "enabled" },
     results: $("results").classList.contains("hidden") ? null : lastResult, undoReady: !!lastUndo,
     cut: cfg.target,

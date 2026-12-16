@@ -15,7 +15,7 @@ body:
       label: Steps to make it happen again
       placeholder: |
         1. Park on a shot
-        2. Press "clip at playhead"
+        2. Press "Clip at playhead"
         3. ...
     validations:
       required: false
@@ -23,8 +23,8 @@ body:
     id: version
     attributes:
       label: Shot Toolkit version
-      description: On the panel's ☰ › about page, or the number in the installer's file name
-      placeholder: "0.5.3"
+      description: On the panel's Setup › About page, or the number in the installer's file name
+      placeholder: "0.6.2"
     validations:
       required: true
   - type: input

@@ -19,6 +19,19 @@
   const snapF = (sec) => Math.round(sec * FPS) / FPS;
   const SHOT_FOLDER = "/Volumes/VFX/Shot IDs";
 
+  // ---- the demo's clock. The panel stamps the overlay folder with the date and time, and that name shows in the
+  // Outcome box, the README pictures and the walkthrough video. So the demo page starts at a fixed, plainly made-up
+  // moment (15 January 2026, 10:30) and runs on from there. Only this page's Date is replaced; the panel is untouched.
+  (function () {
+    const Real = Date, t0 = Real.now(), START = new Real(2026, 0, 15, 10, 30, 0).getTime();
+    const now = () => START + (Real.now() - t0);
+    class DemoDate extends Real {
+      constructor(...a) { if (a.length) super(...a); else super(now()); }
+      static now() { return now(); }
+    }
+    window.Date = DemoDate;
+  })();
+
   // ---- the made-up cut: four scenes, 38 clips, 14 of them already carry a shot code
   let seed = 20240312;
   const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
