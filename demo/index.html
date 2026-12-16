@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Shot Code Overlay: live demo</title>
+<title>Shot Toolkit: live demo</title>
 <style>
   /* The real panel (left) running on a simulated Premiere timeline (right). The stage is 1920x1080 and is scaled to
      fit the window; the walkthrough video and the pictures in the README are taken from this page. */
@@ -95,11 +95,11 @@
 <div id="stage">
 <div class="bg"></div>
 <div id="frameWrap">
-  <div id="frameBar"><div class="dot"></div><div class="dot"></div><div class="dot"></div><span>Window › UXP Plugins › Shot Code Overlay</span></div>
+  <div id="frameBar"><div class="dot"></div><div class="dot"></div><div class="dot"></div><span>Window › UXP Plugins › Shot Toolkit</span></div>
   <iframe id="panel" src="panel.html"></iframe>
 </div>
 <div id="right">
-  <div id="head"><div id="chip">LIVE DEMO</div><div id="title">Shot Code Overlay</div>
+  <div id="head"><div id="chip">LIVE DEMO</div><div id="title">Shot Toolkit</div>
     <ul id="bullets"><li>The real panel, running on a simulated timeline</li><li>Click the timeline to park the playhead, then press <code>clip at playhead</code></li><li>Shift-click clips on V1 to select them</li></ul></div>
   <div id="mon"><div class="phead"><span>PROGRAM · <span id="seqLabel"></span></span><b id="tcNow"></b></div>
     <div id="viewer"><div id="slate"><div class="s1" id="slate1"></div><div class="s2" id="slate2"></div></div><img id="ovImg" alt=""></div></div>
@@ -112,7 +112,7 @@
 <div id="ring"></div>
 <svg id="cursor" viewBox="0 0 24 24"><path d="M4 2 L4 20 L9 15 L12.5 22 L15.5 20.5 L12 13.8 L19 13.8 Z" fill="#FFFFFF" stroke="#180030" stroke-width="1.4" stroke-linejoin="round"/></svg>
 <div id="card"><div class="card" id="cardBody"></div><div id="cardCap"></div></div>
-<div id="brand"><img src="../icons/plugin-dark@2x.png" alt=""><span id="brandText">SHOT CODE OVERLAY</span></div>
+<div id="brand"><img src="../icons/plugin-dark@2x.png" alt=""><span id="brandText">SHOT TOOLKIT</span></div>
 </div>
 <script>
 const F = () => document.getElementById("panel");
@@ -222,9 +222,8 @@ $s("lanes").addEventListener("click", (e) => {
 window.T = {
   async ready() {
     for (let i = 0; i < 100; i++) { try { if (W().ShotCodePanel && D().getElementById("seqName").textContent === "SHOW_R2_v014") break; } catch (e) {} await wait(100); }
-    for (let i = 0; i < 8 && D().getElementById("zoomPct").textContent !== "100%"; i++) {
-      D().getElementById(parseInt(D().getElementById("zoomPct").textContent) > 100 ? "zOut" : "zIn").click(); await wait(150);
-    }
+    const normal = D().querySelector('#sizeBtns [data-zoom="100"]');
+    if (normal) { normal.click(); await wait(150); }
     await wait(300); draw(true);
     return D().getElementById("seqName").textContent;
   },
@@ -262,7 +261,7 @@ window.T = {
     $s("cursor").style.display = "none";
   },
   async click(q, ms) { T.el(q).click(); await wait(ms || 600); draw(true); },
-  async go(page) { await T.click("#menuBtn", 250); await T.click('.mitem[data-go="' + page + '"]', 450); D().getElementById("body").scrollTop = 0; },
+  async go(page) { W().ShotCodePanel.showPage(page); await wait(450); draw(true); D().getElementById("body").scrollTop = 0; },
   fill(q, v) { const x = T.el(q); if (x.type === "checkbox") x.checked = !!v; else x.value = v; x.dispatchEvent(new Event("input")); x.dispatchEvent(new Event("change")); },
   scroll(q) { const e = T.el(q); e.scrollIntoView({ block: "center" }); },
   top() { D().getElementById("body").scrollTop = 0; },

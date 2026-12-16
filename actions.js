@@ -1,4 +1,4 @@
-// Shot Code Overlay: bulk marker actions (pure logic, no Premiere calls).
+// Shot Toolkit: bulk marker actions (pure logic, no Premiere calls).
 // Loaded by index.html after core.js (global ShotActions) and by the tests via require.
 //
 // A marker here is { name, comments, color, start, duration } (color = Premiere colour index 0-7).
@@ -20,7 +20,7 @@
   ];
   const colorName = (i) => (COLORS[i] ? COLORS[i].name : "");
 
-  const FIELDS = { shot: "shot id", desc: "description", comment: "comment", name: "name" };
+  const FIELDS = { shot: "shot code", desc: "notes", comment: "Comments box", name: "Name box" };
 
   function splitGuard(comments) {
     const cm = String(comments || "");
@@ -54,7 +54,7 @@
     return {
       shot, name, comment: head,
       // a tidy marker (Name = code only) keeps its Comments exactly as typed; otherwise the notes are pulled out
-      desc: !shot || name.trim().toUpperCase() === shot && !Core.findShotCode(head) ? head.trim() : Core.markerNotes(name, head),
+      desc: !shot || name.trim().toUpperCase() === shot && !Core.findAllShotCodes(head).includes(shot) ? head.trim() : Core.markerNotes(name, head),
       color: colorName(m.color),
     };
   }
@@ -69,7 +69,8 @@
       const f = fields(m);
       if (o.scope === "all") { /* everything */ }
       else if (o.scope === "uncoded") { if (f.shot || isFrameIo(m) || !(m.duration > 0)) return; }
-      else if (!f.shot) return;
+      // a Frame.io review comment that only mentions a code in its notes is not a shot marker
+      else if (!f.shot || (isFrameIo(m) && !Core.findShotCode(m.name))) return;
       if (o.color !== undefined && o.color !== "all" && o.color !== null && o.color !== "" && Number(o.color) !== Number(m.color)) return;
       if (o.range && o.range.out > o.range.in && !(m.start >= o.range.in - 1e-3 && m.start < o.range.out)) return;
       out.push(i);
@@ -84,9 +85,10 @@
     if (field === "name") return { name: v, comments: m.comments || "" };
     if (field === "comment") return { name, comments: joinGuard(v, tail) };
     if (field === "desc") {
-      // the description goes to Comments; a Name that also carried the notes becomes the code only
+      // the description goes to Comments; a Name that also carried the notes becomes the code only, and a marker
+      // that kept its code only in Comments gets it in the Name, so the edit never takes the code off the marker
       const shot = Core.findShotCode(name, head);
-      return { name: shot && Core.findShotCode(name) ? shot : name, comments: joinGuard(v, tail) };
+      return { name: shot || name, comments: joinGuard(v, tail) };
     }
     if (field === "shot") {
       const old = Core.findShotCode(name, head);
@@ -103,8 +105,10 @@
     const i = t.search(/[a-z]/);
     return i < 0 ? t : t.slice(0, i) + t[i].toUpperCase() + t.slice(i + 1);
   }
-  function fillShortcodes(tpl, f) {
-    return String(tpl).replace(/<(shot|desc|comment|name|color)>/gi, (_, k) => f[k.toLowerCase()] || "");
+  // {code} {notes} {comments} {name} {colour} in a typed template are filled from the marker's fields
+  const PLACEHOLDERS = { code: "shot", notes: "desc", comments: "comment", name: "name", colour: "color" };
+  function fillPlaceholders(tpl, f) {
+    return String(tpl).replace(/\{(code|notes|comments|name|colour)\}/gi, (_, k) => f[PLACEHOLDERS[k.toLowerCase()]] || "");
   }
   // a pasted list (one per line, or any text holding codes) -> upper-case codes / lines
   function parseList(text) {
@@ -115,13 +119,13 @@
 
   /**
    * Plan one bulk action. Nothing is written: the result says what would change.
-   *   spec.action: "tidy" | "add" | "case" | "replace" | "substitute" | "turnover" | "multifind"
-   *   spec.field:  shot | desc | comment | name      (add, case, replace, substitute)
+   *   spec.action: "cleannames" | "add" | "case" | "replace" | "findreplace" | "platenames" | "matchlist"
+   *   spec.field:  shot | desc | comment | name      (add, case, replace, findreplace)
    *   add:        prefix, suffix            case: to = lower|upper|sentence
-   *   replace:    value (may use <shot> <desc> <comment> <name> <color>)
-   *   substitute: find (case-sensitive), to
-   *   turnover:   suffix (plate name suffix), keepNotes (default false: the description is removed)
-   *   multifind:  list (pasted text), addTag (optional hashtag added to the description)
+   *   replace:    value (may use {code} {notes} {comments} {name} {colour})
+   *   findreplace: find (case-sensitive), to
+   *   platenames: suffix (the plate ending), keepNotes (default false: the description is removed)
+   *   matchlist:  list (pasted text), addTag (optional hashtag added to the description)
    *   colours:    locColor, spanColor, inhColor (colour index or "" = leave that kind alone)
    *   all:        setColor (colour index or null), scope, color, range (see select)
    * Returns { changes:[{ i, shot, before:{name,comments,color}, after:{name,comments,color} }], skipped:[{ i, why }],
@@ -129,26 +133,28 @@
    */
   function plan(markers, spec) {
     const s = spec || {};
-    const res = { changes: [], skipped: [], sample: null, notFound: [], dupes: [], errors: [] };
-    const textTool = ["add", "case", "replace", "substitute"].includes(s.action);
+    const res = { changes: [], skipped: [], sample: null, notFound: [], dupes: [], ignored: [], errors: [] };
+    const textTool = ["add", "case", "replace", "findreplace"].includes(s.action);
     const field = s.field || (textTool ? "" : "shot");
     const setColor = (s.setColor === undefined || s.setColor === null || s.setColor === "" || s.setColor === "none") ? null : Number(s.setColor);
-    if (textTool && !FIELDS[field]) res.errors.push("choose a field");
-    if (s.action === "add" && !s.prefix && !s.suffix) res.errors.push("type a prefix and/or a suffix");
-    if (s.action === "case" && !["lower", "upper", "sentence"].includes(s.to)) res.errors.push("choose a case");
-    if (s.action === "substitute" && !s.find) res.errors.push("type the text to change");
-    if (s.action === "replace" && (s.value === undefined || s.value === null || (String(s.value).trim() === "" && field !== "comment" && field !== "desc"))) res.errors.push("type the new value");
-    if (s.action === "turnover" && !s.suffix) res.errors.push("type a plate suffix");
-    if (s.action === "multifind" && !parseList(s.list).length) res.errors.push("paste a list of shot codes");
-    if (s.action === "multifind" && setColor === null && !s.addTag) res.errors.push("choose a colour and/or a tag to add");
+    if (textTool && !FIELDS[field]) res.errors.push("Choose a field");
+    if (s.action === "add" && !s.prefix && !s.suffix) res.errors.push("Type text for the start or the end");
+    if (s.action === "case" && !["lower", "upper", "sentence"].includes(s.to)) res.errors.push("Choose small letters or capitals");
+    if (s.action === "findreplace" && !s.find) res.errors.push("Type the text to find");
+    if (s.action === "replace" && (s.value === undefined || s.value === null || (String(s.value).trim() === "" && field !== "comment" && field !== "desc"))) res.errors.push("Type the new text");
+    if (s.action === "platenames" && !s.suffix) res.errors.push("Type a plate ending");
+    if (s.action === "matchlist" && !parseList(s.list).length) res.errors.push("Paste a list of shot codes");
+    if (s.action === "matchlist" && setColor === null && !s.addTag) res.errors.push("Choose a colour and/or a tag to add");
     const picks = { locator: s.locColor, spanner: s.spanColor, inhouse: s.inhColor };
-    if (s.action === "colours" && colorOrNull(picks.locator) === null && colorOrNull(picks.spanner) === null && colorOrNull(picks.inhouse) === null) res.errors.push("pick at least one colour");
+    if (s.action === "colours" && colorOrNull(picks.locator) === null && colorOrNull(picks.spanner) === null && colorOrNull(picks.inhouse) === null) res.errors.push("Pick at least one colour");
     if (res.errors.length) return res;
 
-    let idx = select(markers, { scope: ["multifind", "turnover", "tidy", "colours"].includes(s.action) ? "shots" : s.scope, color: s.color, range: s.range });
+    let idx = select(markers, { scope: ["matchlist", "platenames", "cleannames", "colours"].includes(s.action) ? "shots" : s.scope, color: s.color, range: s.range });
 
-    if (s.action === "multifind") {
+    if (s.action === "matchlist") {
       const want = parseList(s.list);
+      // pasted lines that hold no shot code are named, not dropped without a word (only when other lines do hold codes)
+      if (Core.findAllShotCodes(s.list).length) res.ignored = String(s.list || "").split(/[\r\n]+/).map((x) => x.trim()).filter((x) => x && !Core.findAllShotCodes(x).length);
       const byShot = {};
       for (const i of idx) { const sh = fields(markers[i]).shot; (byShot[sh] = byShot[sh] || []).push(i); }
       const hit = [];
@@ -178,17 +184,17 @@
           if (w !== null) after.color = w;
           break;
         }
-        case "tidy": {
+        case "cleannames": {
           // a locator's Name is "CODE  description" on purpose: only spanners are made code-only
           if (isLocator(m)) break;
           const notes = Core.markerNotes(m.name, m.comments);
           const ws = (t) => String(t).replace(/\s+/g, " ").trim();
-          if (before.name === f.shot && ws(before.comments) === ws(notes)) break;   // already tidy (spacing aside)
+          if (before.name === f.shot && (ws(before.comments) === ws(notes) || !Core.findAllShotCodes(splitGuard(before.comments).head).includes(f.shot))) break;   // already tidy (spacing aside)
           after.name = f.shot; after.comments = notes;
           break;
         }
         case "add":
-          if (field === "shot" && !f.shot) { res.skipped.push({ i, why: "no shot id" }); continue; }
+          if (field === "shot" && !f.shot) { res.skipped.push({ i, why: "no shot code" }); continue; }
           put(field, (s.prefix || "") + (cur || "") + (s.suffix || ""));
           break;
         case "case": {
@@ -197,26 +203,29 @@
           break;
         }
         case "replace":
-          put(field, fillShortcodes(s.value, f));
+          put(field, fillPlaceholders(s.value, f));
           break;
-        case "substitute":
+        case "findreplace":
           if (!String(cur).includes(s.find)) { continue; }
           put(field, String(cur).split(s.find).join(s.to || ""));
           break;
-        case "turnover": {
+        case "platenames": {
           const { tail } = splitGuard(m.comments);
           after.name = f.shot + (s.suffix || "");
-          after.comments = s.keepNotes ? joinGuard(f.desc, tail) : joinGuard("", tail);
+          // a plate ending glued onto the code in the Name (CODE_PL01) is not a note: a second run changes nothing
+          const nm = before.name.trim().toUpperCase();
+          const glued = nm !== f.shot && !/\s/.test(nm) && nm.indexOf(f.shot) === 0;
+          after.comments = s.keepNotes ? joinGuard(glued ? splitGuard(m.comments).head.trim() : f.desc, tail) : joinGuard("", tail);
           break;
         }
-        case "multifind":
+        case "matchlist":
           if (s.addTag) {
             const tag = "#" + String(s.addTag).replace(/^#+/, "").trim();
             if (!new RegExp("(^|\\s)" + tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(\\s|$)", "i").test(f.desc)) put("desc", (f.desc ? f.desc + "  " : "") + tag);
           }
           break;
         default:
-          res.errors.push("unknown action " + s.action); return res;
+          res.errors.push("Unknown action " + s.action); return res;
       }
       if (setColor !== null) after.color = setColor;
       if (after.name === before.name && after.comments === before.comments && after.color === before.color) continue;
@@ -225,9 +234,9 @@
     if (res.changes.length) {
       const c = res.changes[0];
       const show = (x) => s.action === "colours" ? x.name.replace(/\s+/g, " ").slice(0, 40) + " (" + colorName(x.color) + ")"
-        : s.action === "tidy" || s.action === "turnover" || s.action === "multifind"
+        : s.action === "cleannames" || s.action === "platenames" || s.action === "matchlist"
         ? x.name + (x.comments && splitGuard(x.comments).head ? " · " + splitGuard(x.comments).head.replace(/\s+/g, " ") : "") + (setColor !== null ? " (" + colorName(x.color) + ")" : "")
-        // shot: the raw first word of the Name, so a lowercase or a "_bg01" suffix shows as written
+        // shot: the raw first word of the Name, so a lowercase or a lower-case suffix shows as written
         : (field === "shot" ? String(x.name).trim().split(/\s+/)[0] : (fields(x)[field] || "")) + (setColor !== null ? " (" + colorName(x.color) + ")" : "");
       res.sample = { before: show(c.before), after: show(c.after) };
     }
@@ -239,7 +248,23 @@
     return (changes || []).map((c) => ({ i: c.i, shot: c.shot, before: c.after, after: c.before }));
   }
 
-  const api = { isLocator, isInHouse, wantedColor, locatorName, DEFAULT_COLORS, COLORS, FIELDS, colorName, fields, select, plan, invert, parseList, writeField, splitGuard, isFrameIo, sentenceCase, fillShortcodes };
+  // Which live marker each undo step belongs to. A change remembers the start time and kind (spanner / locator) of its
+  // marker; a marker is matched by those plus the text the action left on it, and is never matched twice (a spanner and
+  // its locator, or two shots, can carry identical text). Steps whose marker is gone are left out.
+  function undoMatches(markers, changes) {
+    const taken = new Set(), out = [];
+    for (const o of changes || []) {
+      const c = invert([o])[0];
+      const i = (markers || []).findIndex((m, k) => !taken.has(k)
+        && (o.start === undefined || Math.abs(m.start - o.start) < 1e-3)
+        && (o.loc === undefined || isLocator(m) === o.loc)
+        && String(m.name || "") === c.before.name && String(m.comments || "") === c.before.comments);
+      if (i >= 0) { taken.add(i); out.push(Object.assign({}, c, { i })); }
+    }
+    return out;
+  }
+
+  const api = { undoMatches, isLocator, isInHouse, wantedColor, locatorName, DEFAULT_COLORS, COLORS, FIELDS, colorName, fields, select, plan, invert, parseList, writeField, splitGuard, isFrameIo, sentenceCase, fillPlaceholders };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.ShotActions = api;
 })(typeof self !== "undefined" ? self : this);
