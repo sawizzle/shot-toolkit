@@ -117,8 +117,18 @@
     .codelive { font-family: Menlo, monospace; font-size: 1.5rem; color: #F8F1FD; margin: 0.4rem 0 0.1rem 0; word-break: break-all; }
 
     /* footer */
+    .face { width: 1.5rem; height: 1.5rem; border-radius: 50%; flex: none; margin-left: 0.6rem; vertical-align: middle; }
+    .abouthead { display: flex; align-items: center; margin: 1rem 0 0.9rem 0; }
+    .abouthead .face { width: 4rem; height: 4rem; margin: 0 0.9rem 0 0; }
+    .abouthead .who { flex: 1; min-width: 0; }
+    .aboutname { font-size: 1.3rem; color: #F8F1FD; line-height: 1.25; }
+    .aboutname #ver { font-size: 0.95rem; color: #A794C4; margin-left: 0.3rem; }
+    .abouttag { font-size: 1.05rem; color: #C77DFF; margin-top: 0.15rem; }
+    .aboutdesc { font-size: 0.98rem; color: #A794C4; margin-top: 0.15rem; }
+    .legal { font-size: 0.88rem; color: #9483B8; }
     .foot { flex: none; height: 2.2rem; background: #0E0818; border-top: 1px solid #2E2142; display: flex; align-items: center; padding: 0 1rem; }
     #status { flex: 1; min-width: 0; color: #A794C4; font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #status.idle { color: #6F5F8C; }
     #log { height: 18rem; font-family: Menlo, monospace; font-size: 0.92rem; }
     /* colour swatches (stand in for every colour dropdown) */
     .swatches { display: flex; flex-wrap: wrap; align-items: center; }
@@ -190,7 +200,7 @@
       <div class="frow"><label for="selTarget">Cut is on</label><div class="ctl"><select id="selTarget"></select><span class="link" id="btnAuto">Auto-pick</span></div></div>
       <div class="frow"><label></label><div class="ctl"><label class="chk"><input id="chkRange" type="checkbox">Only between In and Out</label></div></div>
       <div class="go"><div role="button" class="pill primary" id="btnScan">Scan</div></div>
-      <div class="hint">CHECK means: a code on two shots, or another episode's code. LOCATOR means the shot has a locator but no spanner, so its length is the clip under the locator. Nothing is blocked.</div>
+      <div class="hint">A row tagged "check" has a code on two shots, or another episode's code. A row tagged "locator" has a locator but no spanner, so its length is the clip under the locator. Nothing is blocked.</div>
       <div id="plan" class="list hidden"></div>
     </div>
 
@@ -318,7 +328,7 @@
     <!-- ============ captions -->
     <div class="page" id="pg-captions" data-page="captions" data-title="Captions" data-sub="Shot codes as an .srt caption file" data-sec="SHOTS">
       <div class="bar">Output</div>
-      <div class="frow"><label>Uses</label><div class="ctl"><span class="link goto" data-goto="shots">Shot list settings</span></div></div>
+      <div class="frow"><label>Uses</label><div class="ctl"><span class="link goto" data-goto="shots">Scan settings</span></div></div>
       <div class="hint">Writes ShotCodes_&lt;sequence&gt;.srt to the Desktop, or to the folder set under Setup › Shot codes › Folders. A file of that name already there is never replaced: the new one is numbered 2, 3 and so on. In Premiere: File › Import, New caption track (Format Subtitle, Start Point = Timeline start), then select all captions and set top-left + style in Essential Graphics.</div>
       <div class="go"><div role="button" class="pill primary" id="btnSrt">Export</div></div>
     </div>
@@ -334,7 +344,7 @@
       <div class="frow" id="rowTagLabel"><label for="fmtTagLabel">The middle part is the</label><div class="ctl"><input id="fmtTagLabel" class="short" type="text" placeholder="scene"></div></div>
       <div class="frow" id="rowDefTag"><label for="defTag" id="lblDefTag">Scene when nothing else gives one</label><div class="ctl"><input id="defTag" class="short" type="text" placeholder="None"></div></div>
       <div class="frow" id="rowNeighbour"><label></label><div class="ctl"><label class="chk"><input id="tagNeighbour" type="checkbox">Use the scene of the shot before it</label></div></div>
-      <div class="hint">The project code starts every shot code. The middle part can be a scene, a sequence, a reel, a camera: name it the way your show does. It is typed per shot, read from the clip name by the <span class="link goto" data-goto="rules">Rules</span>, or taken from the shot before.</div>
+      <div class="hint">The project code starts every shot code. The middle part can be a scene, a sequence, a reel, a camera: name it the way your show does. It is typed per shot, read from the clip name by the <span class="link goto" data-goto="rules">Scene rules</span>, or taken from the shot before.</div>
       <div class="bar">Numbering</div>
       <div class="frow"><label for="numMode">A new shot gets</label><div class="ctl"><select id="numMode"><option value="slot">A number between its neighbours</option><option value="append">The next number after the highest</option></select></div></div>
       <div class="hint" id="numModeHint">Between neighbours: one new shot between …060 and …070 becomes …065, two become …063 and …067. After the last shot the run carries on by the increment.</div>
@@ -354,7 +364,7 @@
       <div class="hint">Save this set-up to a file to hand it to the rest of the team, or load one you were sent.</div>
       <div class="go"><div role="button" class="pill small" id="btnSaveCfg">Save settings…</div><div role="button" class="pill small" id="btnLoadCfg">Load settings…</div></div>
     </div>
-    <div class="page" id="pg-rules" data-page="rules" data-title="Rules" data-sub="The scene, read from the clip name" data-sec="SETUP">
+    <div class="page" id="pg-rules" data-page="rules" data-title="Scene rules" data-sub="The scene, read from the clip name" data-sec="SETUP">
       <div class="bar">Pattern rules</div>
       <div class="hint">One per line: pattern matched against the clip / source name <code>=&gt;</code> TAG ($1 = first group). First match wins.</div>
       <textarea id="rules" rows="18"></textarea>
@@ -374,10 +384,13 @@
       </div>
     </div>
     <div class="page" id="pg-about" data-page="about" data-title="About" data-sub="Shot Toolkit for Premiere Pro" data-sec="SETUP">
-      <div class="bar">Shot Toolkit <span id="ver"></span></div>
-      <div class="hint">Shot codes, markers and shot ID overlays for Premiere Pro. A shot is a spanner marker over it (Name = the shot code, Comments = hashtags and notes), a locator, and a PNG overlay with the code burned in.</div>
+      <div class="abouthead"><img class="face" src="icons/face-128.png" alt="Purple Daddy"><div class="who">
+        <div class="aboutname">Shot Toolkit by Purple Daddy <span id="ver"></span></div>
+        <div class="abouttag">One click per shot.</div>
+        <div class="aboutdesc">Shot codes, markers and burned-in shot IDs for Premiere Pro.</div>
+      </div></div>
+      <div class="hint">A VFX shot is a spanner marker over it (Name = the shot code, Comments = hashtags and notes), a locator, and a PNG overlay with the code burned in.</div>
       <div class="hint">Every action is one Edit › Undo in Premiere, and the panel's own undo link puts things back too.</div>
-      <div class="hint">A Purple Daddy tool.</div>
       <div class="bar">Text size</div>
       <div class="frow"><div class="ctl" id="sizeBtns">
         <div role="button" class="pill small seg" data-zoom="85">Small</div>
@@ -385,6 +398,7 @@
         <div role="button" class="pill small seg" data-zoom="120">Large</div>
         <div role="button" class="pill small seg" data-zoom="140">Extra large</div>
       </div></div>
+      <div class="hint legal">Shot Toolkit is an independent tool by Purple Daddy. Adobe and Premiere Pro are trademarks of Adobe Inc.; not affiliated with or endorsed by Adobe.</div>
     </div>
 
     <!-- results, shared by every page -->
@@ -396,7 +410,7 @@
     <textarea id="out" class="hidden" rows="6"></textarea>
   </div>
 
-  <div class="foot"><span id="status"></span></div>
+  <div class="foot"><span id="status"></span><img class="face" src="icons/face-128.png" alt="Purple Daddy"></div>
 </div>
   <script src="demo/fake_premiere.js"></script>
   <script src="core.js"></script>

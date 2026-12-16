@@ -2,29 +2,43 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Shot Toolkit: live demo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shot Toolkit by Purple Daddy: live demo</title>
+<meta name="description" content="One click per shot. Shot codes, markers and burned-in shot IDs for Premiere Pro.">
+<link rel="icon" type="image/png" href="../icons/face-128.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Shot Toolkit by Purple Daddy: live demo">
+<meta property="og:description" content="One click per shot. Shot codes, markers and burned-in shot IDs for Premiere Pro.">
+<meta property="og:image" content="https://sawizzle.github.io/shot-toolkit/docs/media/hero.png">
+<meta name="twitter:card" content="summary_large_image">
 <style>
-  /* The real panel (left) running on a simulated Premiere timeline (right). The stage is 1920x1080 and is scaled to
-     fit the window; the walkthrough video and the pictures in the README are taken from this page. */
+  /* The real panel (left) running on a simulated Premiere timeline (right). The stage is 1920x1080, scaled to fit the
+     window and centred in it; the walkthrough video and the pictures in the README are taken from this page.
+     Stage rows: panel 30-998 · header 30-244 · monitor 258-740 · timeline 754-952 · caption 960-1072 · brand 1018-1062 */
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0C0614; }
   body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Helvetica, Arial, sans-serif; color: #F4ECF8; }
   #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; overflow: hidden; background: #120A1C; }
   .bg { position: absolute; inset: 0; background: radial-gradient(1200px 800px at 75% 15%, #2A1340 0%, #120A1C 60%); }
   /* panel */
-  #frameWrap { position: absolute; left: 60px; top: 56px; width: 600px; height: 968px; border-radius: 14px; overflow: hidden;
+  #frameWrap { position: absolute; left: 60px; top: 30px; width: 600px; height: 968px; border-radius: 14px; overflow: hidden;
                box-shadow: 0 30px 80px rgba(0,0,0,0.55), 0 0 0 1px #33244A; background: #120A1C; }
   #frameBar { height: 34px; background: #0C0614; color: #B9A7CB; font-size: 15px; display: flex; align-items: center; padding: 0 14px; letter-spacing: 0.02em; }
   #frameBar .dot { width: 11px; height: 11px; border-radius: 50%; background: #33244A; margin-right: 7px; }
   #frameBar span { margin-left: 10px; }
   #panel { position: absolute; top: 34px; left: 0; width: 600px; height: 934px; border: 0; }
   /* right column */
-  #right { position: absolute; left: 720px; top: 56px; width: 1140px; }
+  #right { position: absolute; left: 720px; top: 30px; width: 1140px; }
   #head { height: 214px; overflow: hidden; }
   #chip { display: inline-block; font-size: 18px; letter-spacing: 0.12em; color: #180030; background: #B070D0; border-radius: 999px; padding: 5px 16px; font-weight: 600; }
   #title { font-size: 50px; font-weight: 700; margin: 14px 0 12px 0; line-height: 1.05; }
   #bullets { font-size: 24px; line-height: 1.4; color: #E6DAF0; margin: 0; padding-left: 0; list-style: none; }
   #bullets li { padding-left: 28px; position: relative; margin-bottom: 4px; }
   #bullets li::before { content: ""; position: absolute; left: 4px; top: 13px; width: 10px; height: 10px; border-radius: 50%; background: #B070D0; }
+  /* the three steps a first-time visitor sees (T.step() swaps them for plain bullets) */
+  #bullets.steps { counter-reset: step; }
+  #bullets.steps li { padding-left: 42px; }
+  #bullets.steps li::before { content: counter(step); counter-increment: step; left: 0; top: 3px; width: 28px; height: 28px; background: #B070D0; color: #180030;
+                              font-size: 17px; font-weight: 700; line-height: 28px; text-align: center; }
   #bullets code, .card code { font-family: "SF Mono", Menlo, monospace; font-size: 0.9em; color: #F0C0F0; background: #271A38; padding: 1px 8px; border-radius: 6px; }
   /* program monitor */
   #mon { position: absolute; left: 0; top: 228px; width: 800px; background: #0C0614; border: 1px solid #33244A; border-radius: 12px; overflow: hidden; }
@@ -61,8 +75,10 @@
   #ph::before { content: ""; position: absolute; left: -6px; top: 0; border: 7px solid transparent; border-top-color: #FF5A5A; }
   #io { position: absolute; top: 0; height: 18px; background: rgba(176,112,208,0.22); border-left: 2px solid #B070D0; border-right: 2px solid #B070D0; box-sizing: border-box; pointer-events: none; display: none; }
   /* caption */
-  #cap { position: absolute; left: 720px; width: 1088px; top: 936px; font-size: 25px; line-height: 1.36; color: #F4ECF8;
-         background: rgba(12,6,20,0.86); border-left: 5px solid #B070D0; border-radius: 10px; padding: 12px 22px; }
+  /* the caption lives in the strip under the timeline and never leaves it: T.cap() shrinks the type until it fits */
+  #capBox { position: absolute; left: 720px; top: 960px; width: 1140px; height: 112px; display: flex; align-items: center; pointer-events: none; }
+  #cap { box-sizing: border-box; max-width: 1140px; font-size: 25px; line-height: 1.3; color: #F4ECF8;
+         background: rgba(12,6,20,0.86); border-left: 5px solid #B070D0; border-radius: 10px; padding: 10px 22px; }
   #cap:empty { display: none; }
   /* highlight + cursor */
   #ring { position: absolute; border: 4px solid #F0C0F0; border-radius: 10px; box-shadow: 0 0 26px rgba(240,192,240,0.75); display: none; z-index: 30; pointer-events: none; }
@@ -77,7 +93,7 @@
   .card ol, .card ul { padding-left: 50px; margin: 0; }
   .card li { margin-bottom: 12px; padding-left: 8px; }
   .card .badge { display: flex; align-items: center; gap: 22px; }
-  .card .badge img { width: 110px; height: 110px; border-radius: 22px; }
+  .card .badge img { width: 160px; height: 160px; border-radius: 50%; }
   .card .row { display: flex; gap: 36px; margin-top: 30px; }
   .card .box { flex: 1; background: #1C1129; border: 1px solid #33244A; border-radius: 16px; padding: 26px 30px; }
   .card .box .t { font-size: 21px; letter-spacing: 0.12em; color: #B9A7CB; margin-bottom: 12px; }
@@ -87,8 +103,31 @@
   #cardCap { position: absolute; left: 180px; right: 180px; bottom: 64px; font-size: 28px; line-height: 1.4; color: #F4ECF8;
          background: rgba(12,6,20,0.82); border-left: 5px solid #B070D0; border-radius: 10px; padding: 16px 26px; }
   #cardCap:empty { display: none; }
-  #brand { position: absolute; left: 60px; bottom: 16px; font-size: 15px; color: #7A62A0; letter-spacing: 0.1em; display: flex; align-items: center; gap: 10px; z-index: 60; }
-  #brand img { width: 22px; height: 22px; border-radius: 5px; }
+  #brandRow { position: absolute; left: 60px; bottom: 18px; height: 44px; display: flex; align-items: center; gap: 22px; z-index: 60; white-space: nowrap; }
+  #brand { display: flex; align-items: center; gap: 12px; text-decoration: none; font-size: 19px; font-weight: 600; color: #E6DAF0; }
+  #brand:hover #brandName { color: #FFFFFF; }
+  #brand img { width: 40px; height: 40px; border-radius: 50%; }
+  #brandText { font-size: 15px; font-weight: 400; color: #7A62A0; letter-spacing: 0.1em; }
+  #brandText:empty { display: none; }
+  #links { display: flex; align-items: center; gap: 12px; }
+  .btn { display: inline-block; font-size: 18px; font-weight: 600; text-decoration: none; border-radius: 999px; padding: 9px 20px; color: #F4ECF8; border: 1px solid #7A62A0; background: rgba(28,17,41,0.9); }
+  .btn:hover { border-color: #F0C0F0; }
+  .btn.primary { color: #180030; background: #B070D0; border-color: #B070D0; }
+  .btn.primary:hover { background: #C68BE2; border-color: #C68BE2; }
+  /* a phone or a narrow window: the stage is too small to use, so show the video instead */
+  #small { display: none; }
+  @media (max-width: 899px) {
+    html, body { height: auto; min-height: 100%; overflow: auto; }
+    #stage { display: none; }
+    #small { display: block; box-sizing: border-box; max-width: 560px; margin: 0 auto; padding: 28px 16px 36px 16px; text-align: center; }
+    #small .face { width: 96px; height: 96px; border-radius: 50%; }
+    #small h1 { font-size: 26px; line-height: 1.15; margin: 14px 0 6px 0; }
+    #small .tag { font-size: 19px; color: #F0C0F0; margin: 0 0 6px 0; }
+    #small .desc { font-size: 15px; line-height: 1.45; color: #B9A7CB; margin: 0 0 20px 0; }
+    #small video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; border: 1px solid #33244A; background: #0C0614; box-sizing: border-box; }
+    #small .note { font-size: 15px; line-height: 1.45; color: #B9A7CB; margin: 18px 0 16px 0; }
+    #small .note b { display: block; color: #F4ECF8; font-size: 17px; margin-bottom: 2px; }
+  }
 </style>
 </head>
 <body>
@@ -99,8 +138,8 @@
   <iframe id="panel" src="panel.html"></iframe>
 </div>
 <div id="right">
-  <div id="head"><div id="chip">LIVE DEMO</div><div id="title">Shot Toolkit</div>
-    <ul id="bullets"><li>The real panel, running on a simulated timeline</li><li>Click the timeline to park the playhead, then press <code>clip at playhead</code></li><li>Shift-click clips on V1 to select them</li></ul></div>
+  <div id="head"><div id="chip">LIVE DEMO</div><div id="title">One click per shot.</div>
+    <ul id="bullets" class="steps"><li>Click a clip in the timeline</li><li>Press <code>Clip at playhead</code></li><li>Press <code>Add shots</code></li></ul></div>
   <div id="mon"><div class="phead"><span>PROGRAM · <span id="seqLabel"></span></span><b id="tcNow"></b></div>
     <div id="viewer"><div id="slate"><div class="s1" id="slate1"></div><div class="s2" id="slate2"></div></div><img id="ovImg" alt=""></div></div>
   <div id="insp"><div class="phead"><span>AT THE PLAYHEAD</span></div><div id="inspBody"></div></div>
@@ -108,11 +147,23 @@
     <div class="lname" style="top:52px">MARK</div><div class="lname" style="top:98px">V3</div><div class="lname" style="top:129px">V2</div><div class="lname" style="top:160px">V1</div>
     <div id="lanes"></div></div>
 </div>
-<div id="cap"></div>
+<div id="capBox"><div id="cap"></div></div>
 <div id="ring"></div>
 <svg id="cursor" viewBox="0 0 24 24"><path d="M4 2 L4 20 L9 15 L12.5 22 L15.5 20.5 L12 13.8 L19 13.8 Z" fill="#FFFFFF" stroke="#180030" stroke-width="1.4" stroke-linejoin="round"/></svg>
 <div id="card"><div class="card" id="cardBody"></div><div id="cardCap"></div></div>
-<div id="brand"><img src="../icons/plugin-dark@2x.png" alt=""><span id="brandText">SHOT TOOLKIT</span></div>
+<div id="brandRow">
+  <a id="brand" href="https://github.com/sawizzle/shot-toolkit" target="_blank" rel="noopener"><img src="../icons/face-128.png" alt=""><span id="brandName">Shot Toolkit by Purple Daddy</span><span id="brandText"></span></a>
+  <div id="links"><a class="btn primary" href="https://github.com/sawizzle/shot-toolkit/releases/latest" target="_blank" rel="noopener">Get it free on GitHub</a><a class="btn" href="../docs/media/walkthrough.mp4" target="_blank" rel="noopener">Watch the 3-minute walkthrough</a></div>
+</div>
+</div>
+<div id="small">
+  <img class="face" src="../icons/face-512.png" alt="">
+  <h1>Shot Toolkit by Purple Daddy</h1>
+  <p class="tag">One click per shot.</p>
+  <p class="desc">Shot codes, markers and burned-in shot IDs for Premiere Pro.</p>
+  <video controls playsinline preload="none" poster="../docs/media/hero.png" src="../docs/media/walkthrough.mp4"></video>
+  <p class="note"><b>Best on a desktop</b>The live demo runs the real panel on a simulated timeline and needs a wider window.</p>
+  <a class="btn primary" href="https://github.com/sawizzle/shot-toolkit/releases/latest">Get it free on GitHub</a>
 </div>
 <script>
 const F = () => document.getElementById("panel");
@@ -125,9 +176,16 @@ const COLORS = ["#6FD99B", "#FF6B6B", "#B070D0", "#F29A4A", "#F2D15A", "#F4F4F4"
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const WIN = 34;                      // seconds of timeline on screen
 const LANES_W = 1140 - 44;
+const PANEL = { left: 60, top: 30 + 34 };   // where the panel's page starts on the stage (#frameWrap + #frameBar)
+const CAP_MAX = 112;                       // the height of the caption strip (#capBox)
 let viewStart = 0, drawn = "", pngCache = {};
 
-function fit() { const k = Math.min(window.innerWidth / 1920, window.innerHeight / 1080); $s("stage").style.transform = "scale(" + k + ")"; }
+// scale the stage to the window and centre it across (at 1920x1080, where the walkthrough is captured, it sits at 0,0 unscaled)
+function fit() {
+  const k = Math.min(window.innerWidth / 1920, window.innerHeight / 1080), s = $s("stage");
+  s.style.transform = "scale(" + k + ")";
+  s.style.left = Math.max(0, Math.round((window.innerWidth - 1920 * k) / 2)) + "px";
+}
 window.addEventListener("resize", fit); fit();
 
 function tcOf(sec) { const w = W(); return w.ShotCore.formatTC(sec, w.__fps, 3600 * 1.001); }
@@ -203,6 +261,29 @@ function draw(force) {
 }
 setInterval(draw, 200);
 
+// a first-time visitor: the moment the queue gets its first row, show where "Add shots" is. Once, and never during the
+// scripted walkthrough (any T call that the walkthrough makes turns it off).
+let hint = "wait";                   // wait -> on -> done
+function hintPlace() {
+  const b = D().getElementById("btnCreate"), body = D().getElementById("body");
+  const r = b.getBoundingClientRect(), fr = body.getBoundingClientRect();
+  if (!b.offsetParent || r.top < fr.top || r.bottom > fr.bottom) { $s("ring").style.display = "none"; return; }
+  T.place(b, 6, false);
+}
+function hintOff() { if (hint === "on") $s("ring").style.display = "none"; hint = "done"; }
+setInterval(() => {
+  if (hint === "done") return;
+  let d, rows; try { d = D(); rows = d.querySelectorAll("#prop .qrow").length; if (!d.getElementById("btnCreate")) return; } catch (e) { return; }
+  if (hint === "wait" && rows) {
+    hint = "on";
+    d.getElementById("btnCreate").scrollIntoView({ block: "center" });
+    d.getElementById("body").addEventListener("scroll", () => { if (hint === "on") hintPlace(); });
+    d.getElementById("btnCreate").addEventListener("click", hintOff);
+    setTimeout(() => { if (hint === "on") hintPlace(); }, 60);
+  } else if (hint === "on" && !rows) hintOff();
+  else if (hint === "on") hintPlace();
+}, 200);
+
 // click = park the playhead; shift-click a V1 clip = select it
 $s("lanes").addEventListener("click", (e) => {
   const w = W(), r = $s("lanes").getBoundingClientRect(), k = r.width / LANES_W;
@@ -221,33 +302,50 @@ $s("lanes").addEventListener("click", (e) => {
 // helpers for the scripted walkthrough (demo/walkthrough/)
 window.T = {
   async ready() {
+    hintOff();
     for (let i = 0; i < 100; i++) { try { if (W().ShotCodePanel && D().getElementById("seqName").textContent === "SHOW_R2_v014") break; } catch (e) {} await wait(100); }
     const normal = D().querySelector('#sizeBtns [data-zoom="100"]');
     if (normal) { normal.click(); await wait(150); }
     await wait(300); draw(true);
     return D().getElementById("seqName").textContent;
   },
-  brand(t) { $s("brandText").textContent = t; },
+  // the small text after the name in the brand corner: the version. The name itself is always there, so it is dropped from t.
+  brand(t) { $s("brandText").textContent = String(t || "").replace(/^\s*shot toolkit(\s+by\s+purple\s+daddy)?\s*[·:|-]?\s*/i, ""); },
+  // T.links(false) hides the two buttons next to the brand (the walkthrough does); T.links(true) brings them back
+  links(on) { $s("links").style.display = on === false ? "none" : ""; },
   step(n, title, bullets) {
+    hintOff();
     $s("chip").textContent = n; $s("title").innerHTML = title;
+    $s("bullets").className = "";
     $s("bullets").innerHTML = (bullets || []).map((b) => "<li>" + b + "</li>").join("");
   },
-  cap(t) { $s("cap").innerHTML = t || ""; $s("cardCap").innerHTML = t || ""; },
+  cap(t) {
+    const c = $s("cap");
+    c.innerHTML = t || ""; $s("cardCap").innerHTML = t || "";
+    // as large as fits the strip under the timeline, so a long caption never climbs over the timeline
+    for (let px = 25; px >= 16; px--) { c.style.fontSize = px + "px"; if (c.offsetHeight <= CAP_MAX) break; }
+  },
   card(html) { if (html) { $s("cardBody").innerHTML = html; $s("card").style.display = "block"; } else $s("card").style.display = "none"; },
   el(q) { const d = D(); return /[#.\[:\s]/.test(q) ? d.querySelector(q) : d.getElementById(q); },
+  // put the ring (and the cursor, unless cursor is false) on an element of the panel, where it is now
+  place(e, pad, cursor) {
+    const r = e.getBoundingClientRect(), f = PANEL, p = pad === undefined ? 6 : pad;
+    Object.assign($s("ring").style, { display: "block", left: (f.left + r.left - p) + "px", top: (f.top + r.top - p) + "px", width: (r.width + 2 * p - 8) + "px", height: (r.height + 2 * p - 8) + "px" });
+    if (cursor === false) $s("cursor").style.display = "none";
+    else Object.assign($s("cursor").style, { display: "block", left: (f.left + r.left + Math.min(r.width * 0.6, r.width - 12)) + "px", top: (f.top + r.top + r.height * 0.55) + "px" });
+  },
   hl(q, pad) {
+    hintOff();
     if (!q) { $s("ring").style.display = "none"; $s("cursor").style.display = "none"; return; }
     const e = T.el(q); if (!e) throw new Error("no element " + q);
     e.scrollIntoView({ block: "nearest" });
-    const r = e.getBoundingClientRect(), f = { left: 60, top: 56 + 34 }, p = pad === undefined ? 6 : pad;
-    Object.assign($s("ring").style, { display: "block", left: (f.left + r.left - p) + "px", top: (f.top + r.top - p) + "px", width: (r.width + 2 * p - 8) + "px", height: (r.height + 2 * p - 8) + "px" });
-    Object.assign($s("cursor").style, { display: "block", left: (f.left + r.left + Math.min(r.width * 0.6, r.width - 12)) + "px", top: (f.top + r.top + r.height * 0.55) + "px" });
+    T.place(e, pad);
   },
   ring(q, pad) { T.hl(q, pad); $s("cursor").style.display = "none"; },
   // one ring around everything from element a to element b, the full width of the panel
   ring2(a, b, pad) {
     const ea = T.el(a), eb = T.el(b); ea.scrollIntoView({ block: "center" });
-    const ra = ea.getBoundingClientRect(), rb = eb.getBoundingClientRect(), f = { left: 60, top: 56 + 34 }, p = pad === undefined ? 6 : pad;
+    const ra = ea.getBoundingClientRect(), rb = eb.getBoundingClientRect(), f = PANEL, p = pad === undefined ? 6 : pad;
     const top = Math.min(ra.top, rb.top), bottom = Math.max(ra.bottom, rb.bottom);
     Object.assign($s("ring").style, { display: "block", left: (f.left + 14 - p) + "px", top: (f.top + top - p) + "px", width: (600 - 28 + 2 * p - 8) + "px", height: (bottom - top + 2 * p - 8) + "px" });
     $s("cursor").style.display = "none";

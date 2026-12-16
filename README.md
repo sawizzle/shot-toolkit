@@ -1,27 +1,34 @@
+<p align="center"><a href="https://sawizzle.github.io/shot-toolkit/demo/"><img src="icons/face-512.png" width="96" alt="Purple Daddy"></a></p>
+
 <h1 align="center">Shot Toolkit</h1>
 
-<p align="center"><b>The VFX editor's dream for Premiere Pro.</b><br>
-Every effects shot in your cut: named, numbered, marked and burned in. One click per shot.</p>
+<p align="center">by Purple Daddy</p>
+
+<p align="center"><b>One click per shot.</b><br>
+Shot codes, markers and burned-in shot IDs for Premiere Pro.</p>
+
+<p align="center"><sub>Mac · Premiere Pro 25.6+ · Free and open source (MIT)</sub></p>
 
 <p align="center">
+  <a href="https://sawizzle.github.io/shot-toolkit/demo/"><b>Try it in your browser, no install</b></a> ·
   <a href="../../releases/latest"><b>Download the installer</b></a> ·
-  <a href="docs/media/walkthrough.mp4"><b>Watch the 3-minute walkthrough</b></a> ·
-  <a href="../../issues/new/choose"><b>Report a problem</b></a>
+  <a href="docs/media/walkthrough.mp4"><b>Watch the 3-minute walkthrough</b></a>
 </p>
 
 <p align="center">
-  <a href="docs/media/walkthrough.mp4"><img src="docs/media/walkthrough.gif" alt="Shot Toolkit walkthrough" width="880"></a>
+  <a href="https://sawizzle.github.io/shot-toolkit/demo/"><img src="docs/media/walkthrough.gif" alt="Shot Toolkit walkthrough. Click to open the live demo." width="880"></a>
 </p>
 
 ---
 
 ## What it does
 
-Tracking visual effects shots inside an edit is paperwork: think up a code, check nobody has used it, make a marker,
+Tracking VFX shots inside an edit is paperwork: think up a code, check nobody has used it, make a marker,
 type the notes, make a burn-in, line it up over the shot, do it again four hundred times, and then do it all over
 when the cut changes. Shot Toolkit is a panel that sits in Premiere Pro and does that paperwork for you.
 
-Park on a shot and press one button. The shot gets:
+Every VFX shot in your cut gets named, numbered, marked and burned in. Park on a shot and press one button. The shot
+gets:
 
 | | |
 |---|---|
@@ -69,7 +76,7 @@ Four tabs, each with its own row of pages:
 | **Add** | **New shots** (code, markers and overlay in one go) · **Overlays** (where they land, make, move) |
 | **Shots** | **Scan** (every shot in the sequence, checked) · **Captions** (the codes as an `.srt` file) |
 | **Batch** | **Colours** · **Clean names** · **Edit text** · **Match a list** · **Plate names** |
-| **Setup** | **Shot codes** · **Rules** · **Log** · **About** (text size) |
+| **Setup** | **Shot codes** · **Scene rules** (named after your middle part) · **Log** · **About** (text size) |
 
 The bottom bar shows what the panel just did. The sequence it works on is named at the top of every page. If you
 switch timelines, the panel notices, says so and refreshes instead of writing to the wrong one.
@@ -143,8 +150,9 @@ On **Setup › Shot codes** you set how a code is built, and see an example upda
 - an optional **middle part**, called whatever your show calls it: scene, sequence, reel, camera,
 - how numbers step, how they are padded, and whether each scene counts on its own.
 
-The middle part can be typed per shot, taken from the shot before, or read from the clip name with the **Rules** you
-write. A tracking-database export can be loaded as **Codes already used**: the panel keeps it, so those codes stay
+The middle part can be typed per shot, taken from the shot before, or read from the clip name with the rules you
+write on **Setup › Scene rules** (the page takes the name of your middle part, so it reads **Reel rules** if you call
+it a reel). A tracking-database export can be loaded as **Codes already used**: the panel keeps it, so those codes stay
 free after a restart. **Save settings…** writes the whole set-up to a file; **Load settings…** on another machine
 gives a colleague the same naming, numbering, colours and overlay position.
 
@@ -182,14 +190,9 @@ The panel works on the active sequence, named at the top. Click another timeline
 
 ## Try it without Premiere
 
-The demo is the real panel running in your browser on a simulated timeline. Click the timeline to park the playhead,
-press **Clip at playhead**, and watch the markers and the burn-in appear.
-
-```sh
-python3 demo/build.py
-python3 -m http.server 8765
-open http://127.0.0.1:8765/demo/
-```
+**[Open the live demo](https://sawizzle.github.io/shot-toolkit/demo/)**. It is the real panel running in your browser
+on a simulated timeline, with nothing to install. Click a clip in the timeline, press **Clip at playhead**, then press
+**Add shots**, and watch the markers and the burn-in appear.
 
 ## For developers
 
@@ -203,6 +206,14 @@ open http://127.0.0.1:8765/demo/
 | `demo/` | A stand-in for Premiere's API (`fake_premiere.js`), the demo page, and the script that builds the walkthrough video and the pictures on this page (`demo/walkthrough/`). |
 | `docs/Sample_breakdown.csv` | A sample breakdown for the CSV import. |
 
+To run the demo from a copy of this repository:
+
+```sh
+python3 demo/build.py
+python3 -m http.server 8765
+open http://127.0.0.1:8765/demo/
+```
+
 The overlay text is drawn with glyphs baked from **Russo One** by Jovanny Lemonad, used under the SIL Open Font
 License 1.1 (`licenses/OFL-RussoOne.txt`).
 
@@ -210,4 +221,14 @@ License 1.1 (`licenses/OFL-RussoOne.txt`).
 
 [MIT](LICENSE) for the panel's code. The baked Russo One glyphs stay under the SIL Open Font License, as above.
 
-<p align="center"><sub>A Purple Daddy tool.</sub></p>
+## Feedback
+
+Something went wrong, or the panel should do something it does not? [Report a problem](../../issues/new/choose). The
+form asks for the version number, which is on **Setup › About**.
+
+---
+
+<p align="center"><img src="icons/face-128.png" width="40" alt="Purple Daddy"><br>
+Shot Toolkit by Purple Daddy. One click per shot.</p>
+
+<p align="center"><sub>Shot Toolkit is an independent tool by Purple Daddy. Adobe and Premiere Pro are trademarks of Adobe Inc.; not affiliated with or endorsed by Adobe.</sub></p>
