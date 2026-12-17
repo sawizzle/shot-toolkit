@@ -173,17 +173,119 @@
     #app.tiny .qrow .code { flex-basis: 100%; margin-top: 0.2rem; }
     #app.tiny .qrow .kdot { display: none; }
     #app.tiny .tab { font-size: 0.9rem; }
+    /* ------------------------------------------------------------------ the "Daddy" style (Setup › About › Style)
+       Everything above is the Plain style. The ornate look is the class style-daddy on #app, and every rule for it is
+       below, under #app.style-daddy. Purple chrome: #FFFFFF glint, #E6D4FF pale, #C77DFF lilac, #8A4FF0 line, #4A2A8A dim line.
+       Ornaments are PNGs in <img class="orn"> and sit only where nothing is clicked or read. The frame, its top corners
+       and the crest band are sized in px: they stay the same height at every text size, so a bigger text never costs
+       more working height. Ornaments beside text (section bars, the footer, About) are in rem and grow with it.
+       A gradient or a shadow only ever follows a flat colour: the panel looks finished where the host draws neither. */
+    .orn, .fl, .crestband { display: none; }
+    .aframe, .fface { display: flex; flex: none; }
+    #app.style-daddy { box-sizing: border-box; border: 1px solid #B98BFF; padding: 3px; background: #0C0518; }
+    #app.style-daddy .orn { display: block; flex: none; }
+    /* the frame: the panel's border is the outer hairline, four strips make the inner one */
+    #app.style-daddy .fl { display: block; position: absolute; background: #6B3FC0; }
+    .fl-t { left: 2px; right: 2px; top: 2px; height: 1px; }
+    .fl-b { left: 2px; right: 2px; bottom: 2px; height: 1px; }
+    .fl-l { top: 2px; bottom: 2px; left: 2px; width: 1px; }
+    .fl-r { top: 2px; bottom: 2px; right: 2px; width: 1px; }
+    /* the corners. The top ones lie wholly inside the crest band (both arms end above its hairline), so the tabs run
+       from frame to frame; the bottom ones are small, so the status line keeps the footer's width */
+    .cnr { position: absolute; }
+    .c-tl { left: 0; top: 0; }
+    .c-tr { right: 0; top: 0; }
+    .c-bl { left: 0; bottom: 0; }
+    .c-br { right: 0; bottom: 0; }
+    .cl { width: 96px; height: 36px; }
+    #app.style-daddy .cs { display: none; width: 28px; height: 28px; }
+    .cb { width: 1.75rem; height: 1.75rem; }
+    /* the crest band: flourish, PURPLE, the hat, DADDY, flourish. The words are pictures: no font is relied on */
+    #app.style-daddy .crestband { display: flex; flex: none; height: 36px; box-sizing: border-box; align-items: center; justify-content: center; overflow: hidden;
+                                  padding: 0 98px; background-color: #22104A; background-image: linear-gradient(180deg, #34176E 0%, #1E0C3D 55%, #2A1259 100%); border-bottom: 1px solid #8A4FF0; }
+    .cfl { width: 44px; height: 34px; }
+    .cword { width: 92px; height: 34px; }
+    .chat { width: 52px; height: 34px; margin: 0 8px; }
+    #app.style-daddy .top { background: #120726; border-bottom: 1px solid #4A2A8A; }
+    #app.style-daddy .tab { padding: 0.5rem 0.4rem 0.4rem 0.4rem; line-height: 1.4rem; color: #B7A3D6; }
+    #app.style-daddy .tab:hover { color: #F3E8FC; background: #1F1040; }
+    #app.style-daddy .tab.on { color: #F6ECFF; font-weight: bold; border-bottom-color: #D9A5FF; background-color: #2D1458; background-image: linear-gradient(180deg, #45208A 0%, #24104A 100%); }
+    #app.style-daddy .subs { padding: 0.4rem 0.9rem 0.15rem 0.9rem; }
+    #app.style-daddy .navchip { color: #B7A3D6; border-radius: 1rem; border-color: #4A3570; background: #1C1133; }
+    #app.style-daddy .navchip:hover { color: #F6EEFB; border-color: #8A63C9; }
+    /* chrome chips and buttons: flat lilac with dark text as before, a light top edge and a deep bottom edge, and a
+       horizon line through the middle where gradients are drawn */
+    #app.style-daddy .navchip.on, #app.style-daddy .seg.on { color: #1A0A2C; font-weight: bold; background-color: #C77DFF; border-color: #F3E3FF #B878FF #9A52F5 #E6CFFF;
+                                                              background-image: linear-gradient(180deg, #F0DCFF 0%, #CB8CFF 48%, #B46DF8 52%, #D5A6FF 100%); }
+    #app.style-daddy #body { background: #150D24; }
+    #app.style-daddy .ptitle { display: flex; align-items: center; margin-top: 0.35rem; }
+    #app.style-daddy .ptitle .pt { flex: 1; min-width: 0; }
+    .swash { width: 9.375rem; height: 2.5rem; margin-left: 0.8rem; }
+    #app.style-daddy .strip { border: 1px solid #3D2A66; border-left: 0.25rem solid #C77DFF; border-radius: 0.35rem; }
+    /* a section bar: amethyst, title, a rule, a curl */
+    #app.style-daddy .bar { display: flex; align-items: center; color: #D9A5FF; font-weight: bold; padding: 0; border-left: none; }
+    #app.style-daddy .bar .bt { flex: 0 1 auto; min-width: 0; }
+    .bgem { width: 1.25rem; height: 1.25rem; margin-right: 0.45rem; }
+    .bcrown { width: 1.75rem; }
+    #app.style-daddy .brule { display: block; flex: 1; height: 1px; background: #5A3D96; margin-left: 0.7rem; min-width: 0.5rem; }
+    .bend { width: 2.875rem; height: 1.375rem; }
+    #app.style-daddy .stepn { border-radius: 50%; background-color: #C77DFF; background-image: linear-gradient(180deg, #F0DCFF 0%, #B46DF8 100%); }
+    #app.style-daddy .exm { border: 1px solid #3D2A66; border-radius: 0.35rem; }
+    #app.style-daddy .list { border-color: #4A3570; border-radius: 0.4rem; }
+    #app.style-daddy .pill { border-color: #6A4FA0; border-radius: 0.4rem; }
+    #app.style-daddy .pill:hover { border-color: #D9A5FF; }
+    #app.style-daddy .pill.primary { color: #1A0A2C; background-color: #C77DFF; border: 2px solid #E6D4FF; border-color: #FBF3FF #B878FF #8A3BEA #E6CFFF; border-radius: 0.55rem;
+                                     padding-top: 0.5rem; padding-bottom: 0.5rem;
+                                     background-image: linear-gradient(180deg, #F6E9FF 0%, #D6A8FF 30%, #C487FF 49%, #AE63F5 52%, #C590FF 78%, #E3C6FF 100%); box-shadow: 0 0 0.7rem rgba(190, 120, 255, 0.5); }
+    #app.style-daddy .pill.primary:hover { background-color: #DDB0FF; }
+    #app.style-daddy .pill.small.primary { padding-top: 0.3rem; padding-bottom: 0.3rem; }
+    /* About: the face in its jewelled ring (the ring picture lies over the face, which shows through its hole), the hat and cane */
+    #app.style-daddy .aframe { position: relative; width: 9rem; height: 10.125rem; margin-right: 0.75rem; }
+    #app.style-daddy .aframe .face { display: none; }
+    .hface { position: absolute; left: 1.3125rem; top: 1.6125rem; width: 6.375rem; height: 6.375rem; border-radius: 50%; }
+    .aring { position: absolute; left: 0; top: 0; width: 9rem; height: 10.125rem; }
+    .aemblem { width: 8rem; height: 6.1875rem; margin-left: 0.25rem; }
+    /* the footer: the status line and the crowned face, between two small corners. Same height as the Plain footer,
+       and the status line gets all the width the corners leave */
+    #app.style-daddy .foot { background-color: #1C0D3C; background-image: linear-gradient(180deg, #2A1259 0%, #190A36 100%); border-top: 1px solid #8A4FF0; padding: 0 1.6rem 0 1.65rem; }
+    #app.style-daddy #status.idle { color: #8C79B0; }
+    #app.style-daddy .fface { position: relative; width: 2.125rem; height: 2.125rem; margin-left: 0.4rem; }
+    #app.style-daddy .fface .face { position: absolute; left: 0.40625rem; top: 0.6875rem; width: 1.3125rem; height: 1.3125rem; margin: 0; }
+    .fring { position: absolute; left: 0; top: 0; width: 2.125rem; height: 2.125rem; }
+    /* ornaments beside text step back as the panel narrows or the text grows (mid, narrow, tiny: widths in rem) */
+    #app.style-daddy.mid .swash { display: none; }
+    /* the hat and cane only where the product name still fits on one line beside it (snug: under 40 rem wide) */
+    #app.style-daddy.snug .aemblem { display: none; }
+    #app.style-daddy.narrow .bend { display: none; }
+    #app.style-daddy.tiny .cb, #app.style-daddy.tiny .brule { display: none; }
+    #app.style-daddy.tiny .foot { padding: 0 0.6rem 0 1rem; }
+    #app.style-daddy.tiny .abouthead { flex-wrap: wrap; }
+    #app.style-daddy.tiny .abouthead .who { flex-basis: 100%; margin-top: 0.5rem; }
+    #app.style-daddy.tiny .aframe, #app.style-daddy.tiny .aring { width: 6.75rem; height: 7.59375rem; margin-right: 0; }
+    #app.style-daddy.tiny .hface { left: 0.984375rem; top: 1.209375rem; width: 4.78125rem; height: 4.78125rem; }
+    /* the crest band is in px, so it steps back by the panel's width in px (cw-mid, cw-narrow, cw-tiny): the
+       flourishes go first, then the big corners give way to small ones over a lower band, then the wordmark */
+    #app.style-daddy.cw-mid .cfl { display: none; }
+    #app.style-daddy.cw-narrow .cl { display: none; }
+    #app.style-daddy.cw-narrow .cs { display: block; }
+    #app.style-daddy.cw-narrow .crestband { height: 30px; padding: 0 30px; }
+    #app.style-daddy.cw-narrow .chat { width: 43px; height: 28px; margin: 0 6px; }
+    #app.style-daddy.cw-narrow .cword { width: 76px; height: 28px; }
+    #app.style-daddy.cw-tiny .cword { display: none; }
     /* last, and with the id, so it beats every display rule above */
-    #app .hidden { display: none; }
+    #app .hidden, #app.style-daddy .hidden { display: none; }
   </style>
 </head>
 <body>
-<div id="app">
+<div id="app" class="style-daddy">
+  <!-- the "Daddy" style (Setup › About › Style). Every ornament is a PNG in an <img class="orn"> (drawn by icons/ornaments/make_ornaments.py)
+       and sits only where nothing is clicked or read; the Plain style hides them all. -->
+  <div class="crestband"><img class="orn cfl" src="icons/ornaments/crest-flourish-l.png" alt=""><img class="orn cword" src="icons/ornaments/word-purple.png" alt="Purple"><img class="orn chat" src="icons/ornaments/hat-header.png" alt=""><img class="orn cword" src="icons/ornaments/word-daddy.png" alt="Daddy"><img class="orn cfl" src="icons/ornaments/crest-flourish-r.png" alt=""></div>
   <div class="top" id="tabs"></div>
   <div class="subs" id="subs"></div>
 
   <div id="body">
-    <div class="ptitle"><div id="pgTitle"></div><div id="pgSub"></div></div>
+    <div class="ptitle"><div class="pt"><div id="pgTitle"></div><div id="pgSub"></div></div><img class="orn swash" src="icons/ornaments/title-swash.png" alt=""></div>
     <!-- the target: the active sequence is what every page works on -->
     <div id="target">
       <div class="strip"><div class="info"><div id="seqName">Checking…</div><div id="seqMeta"></div></div><span class="link hidden" id="undoLink"></span><div role="button" class="icon" id="btnRefresh" title="Read the sequence again">↻</div></div>
@@ -191,7 +293,7 @@
 
     <!-- ============ shot list -->
     <div class="page" id="pg-shots" data-page="shots" data-title="Scan" data-sub="Every shot marker in the sequence, checked" data-sec="SHOTS">
-      <div class="bar">Reading</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Reading</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="frow"><label for="selSource">Read codes from</label><div class="ctl"><select id="selSource">
         <option value="markers">Sequence markers</option><option value="both">Markers + clip names</option><option value="clips">Clip names only</option></select></div></div>
       <div class="frow"><label for="selTarget">Cut is on</label><div class="ctl"><select id="selTarget"></select><span class="link" id="btnAuto">Auto-pick</span></div></div>
@@ -203,7 +305,7 @@
 
     <!-- ============ add shots: code + spanner + locator + PNG in one go -->
     <div class="page" id="pg-newcodes" data-page="newcodes" data-title="New shots" data-sub="Code, markers and overlay in one go" data-sec="ADD">
-      <div class="bar"><span class="stepn">1</span>Pick shots</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt"><span class="stepn">1</span>Pick shots</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div>
         <div role="button" class="pill small" id="btnFromHere">Clip at playhead</div>
         <div role="button" class="pill small" id="btnFromSel">Selected clips</div>
@@ -216,7 +318,7 @@
       <div id="prop" class="list"><div class="hint" style="padding:0.5rem">Nothing queued. Park on a shot and press "Clip at playhead".</div></div>
       <div class="hint" id="numInfo"></div>
       <div class="hint"><span id="usedLine"></span> <span class="link hidden" id="usedForget">Forget</span></div>
-      <div class="bar"><span class="stepn">2</span>Create</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt"><span class="stepn">2</span>Create</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="frow"><label class="chk"><input id="mkSpan" type="checkbox">Spanner</label><div class="ctl"><select id="colSpan" class="colorsel" data-nochange="Premiere's default"></select></div></div>
       <div class="frow"><label>Spanner if #inhouse</label><div class="ctl"><select id="colInh" class="colorsel" data-nochange="Premiere's default"></select></div></div>
       <div class="frow"><label class="chk"><input id="mkLoc" type="checkbox">Locator</label><div class="ctl"><select id="colLoc" class="colorsel" data-nochange="Premiere's default"></select></div></div>
@@ -229,7 +331,7 @@
 
     <!-- ============ PNG overlays: where they land, make, move -->
     <div class="page" id="pg-overlays" data-page="overlays" data-title="Overlays" data-sub="Shot ID images on a video track" data-sec="ADD">
-      <div class="bar">Placement</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Placement</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="frow"><label for="pngTrack">Video track</label><div class="ctl"><select id="pngTrack" class="tracksel" style="min-width:5rem"></select><span class="link" id="btnPngAuto">Find it</span></div></div>
       <div class="frow"><label>On screen</label><div class="ctl"><span>x</span><input id="pngX" class="short" type="text"><span>y</span><input id="pngY" class="short" type="text"></div></div>
       <div class="frow"><label>Nudge</label><div class="ctl">
@@ -238,18 +340,18 @@
       <div class="frow"><label>Corner</label><div class="ctl" style="flex-wrap:wrap"><span class="link" data-corner="tl">Top left</span><span class="sep">·</span><span class="link" data-corner="tr">Top right</span><span class="sep">·</span><span class="link" data-corner="bl">Bottom left</span><span class="sep">·</span><span class="link" data-corner="br">Bottom right</span></div></div>
       <div class="prev" id="pngPrev"><div class="safe"></div><div class="blk" id="pngBlk1"></div><div class="blk sub" id="pngBlk2"></div></div>
       <div class="hint" id="pngPrevInfo"></div>
-      <div class="bar">Create</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Create</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="frow"><label for="pngScope">For</label><div class="ctl"><select id="pngScope"><option value="missing">Shots with no PNG yet</option><option value="range">…only between In and Out</option></select></div></div>
       <div class="hint" id="pngWhere"></div>
       <div class="go"><div role="button" class="pill small" id="btnPngCheck">Check</div><div role="button" class="pill primary" id="btnPngMake">Make overlays</div></div>
       <div id="pngPlan" class="list hidden"></div>
-      <div class="bar">Nudge existing overlays</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Nudge existing overlays</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="frow"><label for="mvScope">Which</label><div class="ctl"><select id="mvScope"><option value="selected">Selected PNG clips</option><option value="range">Between In and Out</option><option value="all">All on the track</option></select></div></div>
       <div class="frow"><label>On screen by</label><div class="ctl"><span>x</span><input id="mvDx" class="short" type="text" value="0"><span>y</span><input id="mvDy" class="short" type="text" value="0"><div role="button" class="pill small" id="btnMvScreen">Move</div></div></div>
       <div class="frow"><label for="mvTrack">To video track</label><div class="ctl"><select id="mvTrack" class="tracksel" style="min-width:5rem"></select><div role="button" class="pill small" id="btnMvTrack">Move</div></div></div>
       <div class="frow"><label for="mvFrames">In time by (frames)</label><div class="ctl"><input id="mvFrames" class="short" type="text" value="0"><div role="button" class="pill small" id="btnMvTime">Move</div></div></div>
       <div class="hint">On screen: pixels, + is right / down (uses each clip's Motion position, the files are not touched). Frames: + is later.</div>
-      <div class="bar">Folders</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Folders</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="frow"><label for="pngBase">Shot ID folder</label><div class="ctl"><input id="pngBase" type="text" placeholder="Choose a folder"><span class="link" id="btnPngBase">Choose…</span></div></div>
       <div class="frow"><label for="pngBin">Project bin</label><div class="ctl"><input id="pngBin" type="text"></div></div>
       <div class="hint" id="pngFolderHint"></div>
@@ -257,18 +359,18 @@
 
     <!-- ============ the bulk marker actions share one form layout -->
     <div class="page" id="pg-colours" data-page="colours" data-title="Colours" data-sub="Recolour shot markers by kind" data-sec="BATCH" data-verb="colour">
-      <div class="bar">Edit</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Edit</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="frow"><label>Locators</label><div class="ctl"><select class="colorsel f-locColor" data-nochange="Leave"></select></div></div>
       <div class="frow"><label>Spanners</label><div class="ctl"><select class="colorsel f-spanColor" data-nochange="Leave"></select></div></div>
       <div class="frow"><label>Spanners with #inhouse</label><div class="ctl"><select class="colorsel f-inhColor" data-nochange="Leave"></select></div></div>
       <div class="hint">Only markers that carry a shot code. A locator has no length; a spanner covers the shot. Markers without a shot code are left alone.</div>
     </div>
     <div class="page" id="pg-cleannames" data-page="cleannames" data-title="Clean names" data-sub="Name = shot code only, notes move to comments" data-sec="BATCH" data-verb="tidy">
-      <div class="bar">Edit</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Edit</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="frow"><label>Marker colour</label><div class="ctl"><select class="colorsel f-color" data-all="Any colour"></select></div></div>
     </div>
     <div class="page" id="pg-edittext" data-page="edittext" data-title="Edit text" data-sub="Change the wording on many markers at once" data-sec="BATCH" data-verb="edit">
-      <div class="bar">What to do</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">What to do</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="frow"><div class="ctl" id="editModes">
         <div role="button" class="pill small seg" data-mode="findreplace">Find and replace</div>
         <div role="button" class="pill small seg" data-mode="add">Add to start or end</div>
@@ -294,16 +396,16 @@
       <div class="frow"><label>Marker colour</label><div class="ctl"><select class="colorsel f-color" data-all="Any colour"></select></div></div>
     </div>
     <div class="page" id="pg-matchlist" data-page="matchlist" data-title="Match a list" data-sub="Pick markers from a pasted list of codes" data-sec="BATCH" data-verb="update">
-      <div class="bar">Codes</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Codes</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="tlabel"><span class="req">*</span>Paste shot codes, one per line</div>
       <textarea class="f-list" rows="6"></textarea>
       <div class="hint" id="mfCount">Total of 0</div>
-      <div class="bar">Then</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Then</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="frow"><label>Recolour to</label><div class="ctl"><select class="colorsel f-setColor" data-nochange="No change"></select></div></div>
       <div class="frow"><label>Add a tag</label><div class="ctl"><input type="text" class="f-addTag" placeholder="#turnover"></div></div>
     </div>
     <div class="page" id="pg-platenames" data-page="platenames" data-title="Plate names" data-sub="Add a plate suffix for turnovers" data-sec="BATCH" data-verb="prep">
-      <div class="bar">Edit</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Edit</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="frow"><label>Plate ending<span class="req">*</span></label><div class="ctl"><input type="text" class="f-suffix" placeholder="_PL01"></div></div>
       <div class="frow"><label></label><div class="ctl"><label class="chk"><input type="checkbox" class="f-keepNotes">Keep the notes</label></div></div>
       <div class="frow"><label>Marker colour</label><div class="ctl"><select class="colorsel f-color" data-all="Any colour"></select></div></div>
@@ -312,7 +414,7 @@
 
     <!-- shared by the bulk marker actions: colour change, In-Out, sample, button, results -->
     <div id="actShared" class="hidden">
-      <div class="bar">Targets</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Targets</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="frow" id="rowSetColor"><label>Recolour to</label><div class="ctl"><select class="colorsel" id="actSetColor" data-nochange="No change"></select></div></div>
       <div class="frow"><label></label><div class="ctl"><label class="chk"><input type="checkbox" id="actRange">Only between In and Out</label></div></div>
       <div class="tlabel"><span>Changes</span><span class="grow"></span><span class="link" id="chgAll">Tick all</span><span class="link" id="chgNone" style="margin-left:1rem">Untick all</span></div>
@@ -324,7 +426,7 @@
 
     <!-- ============ captions -->
     <div class="page" id="pg-captions" data-page="captions" data-title="Captions" data-sub="Shot codes as an .srt caption file" data-sec="SHOTS">
-      <div class="bar">Output</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Output</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="frow"><label>Uses</label><div class="ctl"><span class="link goto" data-goto="shots">Scan settings</span></div></div>
       <div class="hint">Writes ShotCodes_&lt;sequence&gt;.srt to the Desktop, or to the folder set under Setup › Shot codes › Folders. A file of that name already there is never replaced: the new one is numbered 2, 3 and so on. In Premiere: File › Import, New caption track (Format Subtitle, Start Point = Timeline start), then select all captions and set top-left + style in Essential Graphics.</div>
       <div class="go"><div role="button" class="pill primary" id="btnSrt">Export</div></div>
@@ -332,7 +434,7 @@
 
     <!-- ============ settings -->
     <div class="page" id="pg-shotid" data-page="shotid" data-title="Shot codes" data-sub="How codes are built and numbered" data-sec="SETUP">
-      <div class="bar">Code layout</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Code layout</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="codelive" id="idSample">SHOW_010_0010</div>
       <div class="hint" id="fmtChips"></div>
       <div class="frow"><label for="fmtPrefix">Project code<span class="req">*</span></label><div class="ctl"><input id="fmtPrefix" class="short" type="text" placeholder="SHOW"></div></div>
@@ -342,7 +444,7 @@
       <div class="frow" id="rowDefTag"><label for="defTag" id="lblDefTag">Scene when nothing else gives one</label><div class="ctl"><input id="defTag" class="short" type="text" placeholder="None"></div></div>
       <div class="frow" id="rowNeighbour"><label></label><div class="ctl"><label class="chk"><input id="tagNeighbour" type="checkbox">Use the scene of the shot before it</label></div></div>
       <div class="hint">The project code starts every shot code. The middle part can be a scene, a sequence, a reel, a camera: name it the way your show does. It is typed per shot, read from the clip name by the <span class="link goto" data-goto="rules">Scene rules</span>, or taken from the shot before.</div>
-      <div class="bar">Numbering</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Numbering</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="frow"><label for="numMode">A new shot gets</label><div class="ctl"><select id="numMode"><option value="slot">A number between its neighbours</option><option value="append">The next number after the highest</option></select></div></div>
       <div class="hint" id="numModeHint">Between neighbours: one new shot between …060 and …070 becomes …065, two become …063 and …067. After the last shot the run carries on by the increment.</div>
       <div class="frow"><label for="numStep">Step</label><div class="ctl"><input id="numStep" class="short" type="text"></div></div>
@@ -352,17 +454,17 @@
       <div id="appendOpts">
       <div class="frow"><label></label><div class="ctl"><label class="chk"><input id="chkCont" type="checkbox">Continue after the highest number</label></div></div>
       </div>
-      <div class="bar">Codes already used</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Codes already used</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="hint" id="usedInfo">Optional: a .txt/.csv/.tsv export from your tracking database (Flow, ShotGrid, ftrack, a spreadsheet) so codes used elsewhere are never reused.</div>
       <div class="go"><div role="button" class="pill small" id="btnLoadUsed">Load taken codes…</div></div>
-      <div class="bar">Folders</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Folders</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="frow"><label for="outDir">Log and captions folder</label><div class="ctl"><input id="outDir" type="text" placeholder="Desktop"><span class="link" id="btnOutDir">Choose…</span></div></div>
-      <div class="bar">Share this setup</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Share this setup</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="hint">Save this set-up to a file to hand it to the rest of the team, or load one you were sent.</div>
       <div class="go"><div role="button" class="pill small" id="btnSaveCfg">Save settings…</div><div role="button" class="pill small" id="btnLoadCfg">Load settings…</div></div>
     </div>
     <div class="page" id="pg-rules" data-page="rules" data-title="Scene rules" data-sub="The scene, read from the clip name" data-sec="SETUP">
-      <div class="bar">Pattern rules</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Pattern rules</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="hint">One per line: pattern matched against the clip / source name <code>=&gt;</code> TAG ($1 = first group). First match wins.</div>
       <textarea id="rules" rows="18"></textarea>
     </div>
@@ -373,7 +475,7 @@
       <div class="go"><div role="button" class="pill small" id="btnLog">Save log…</div></div>
       <div class="hint">Also written to ShotToolkit_log.txt on the Desktop, or in the folder set under Setup › Shot codes › Folders.</div>
       <div id="driveBox">
-      <div class="bar">Testing</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Testing</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <input id="chkDrive" type="checkbox" class="hidden">
       <div class="frow"><div class="ctl"><div role="button" class="pill small" id="btnDrive">Remote control</div></div></div>
       <div class="hint">Runs actions from a command file and writes only on ZZ_ sequences. Off after a reload, unless a valid enable file (at most 8 hours ahead) is in the folder.</div>
@@ -381,33 +483,42 @@
       </div>
     </div>
     <div class="page" id="pg-about" data-page="about" data-title="About" data-sub="Shot Toolkit for Premiere Pro" data-sec="SETUP">
-      <div class="abouthead"><img class="face" src="icons/face-128.png" alt="Purple Daddy"><div class="who">
+      <div class="abouthead"><div class="aframe"><img class="face" src="icons/face-128.png" alt="Purple Daddy"><img class="orn hface" src="icons/ornaments/face-256.png" alt="Purple Daddy"><img class="orn aring" src="icons/ornaments/about-hero.png" alt=""></div><div class="who">
         <div class="aboutname">Shot Toolkit by Purple Daddy <span id="ver"></span></div>
         <div class="abouttag">One click per shot.</div>
         <div class="aboutdesc">Shot codes, markers and burned-in shot IDs for Premiere Pro.</div>
-      </div></div>
+      </div><img class="orn aemblem" src="icons/ornaments/about-emblem.png" alt=""></div>
       <div class="hint">A VFX shot is a spanner marker over it (Name = the shot code, Comments = hashtags and notes), a locator, and a PNG overlay with the code burned in.</div>
       <div class="hint">Every action is one Edit › Undo in Premiere, and the panel's own undo link puts things back too.</div>
-      <div class="bar">Text size</div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Text size</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="frow"><div class="ctl" id="sizeBtns">
         <div role="button" class="pill small seg" data-zoom="85">Small</div>
         <div role="button" class="pill small seg" data-zoom="100">Normal</div>
         <div role="button" class="pill small seg" data-zoom="120">Large</div>
         <div role="button" class="pill small seg" data-zoom="140">Extra large</div>
       </div></div>
+      <div class="bar"><img class="orn bgem" src="icons/ornaments/bar-gem.png" alt=""><span class="bt">Style</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
+      <div class="frow"><div class="ctl" id="styleBtns">
+        <div role="button" class="pill small seg" data-style="daddy">Daddy</div>
+        <div role="button" class="pill small seg" data-style="plain">Plain</div>
+      </div></div>
       <div class="hint legal">Shot Toolkit is an independent tool by Purple Daddy. Adobe and Premiere Pro are trademarks of Adobe Inc.; not affiliated with or endorsed by Adobe.</div>
     </div>
 
     <!-- results, shared by every page -->
     <div id="results" class="hidden">
-      <div class="bar">Outcome</div>
+      <div class="bar"><img class="orn bgem bcrown" src="icons/ornaments/crown.png" alt=""><span class="bt">Outcome</span><span class="brule"></span><img class="orn bend" src="icons/ornaments/bar-end.png" alt=""></div>
       <div class="res" id="resBody"></div>
       <div class="after" id="resAfter"></div>
     </div>
     <textarea id="out" class="hidden" rows="6"></textarea>
   </div>
 
-  <div class="foot"><span id="status"></span><img class="face" src="icons/face-128.png" alt="Purple Daddy"></div>
+  <div class="foot"><span id="status"></span><div class="fface"><img class="face" src="icons/face-128.png" alt="Purple Daddy"><img class="orn fring" src="icons/ornaments/face-ring.png" alt=""></div></div>
+  <!-- the frame: an inner hairline (four 1 px strips in the panel's own padding) and the corner pieces; a narrow panel gets the small corners -->
+  <div class="fl fl-t"></div><div class="fl fl-b"></div><div class="fl fl-l"></div><div class="fl fl-r"></div>
+  <img class="orn cnr cl c-tl" src="icons/ornaments/corner-tl.png" alt=""><img class="orn cnr cl c-tr" src="icons/ornaments/corner-tr.png" alt="">
+  <img class="orn cnr cs c-tl" src="icons/ornaments/corner-s-tl.png" alt=""><img class="orn cnr cs c-tr" src="icons/ornaments/corner-s-tr.png" alt=""><img class="orn cnr cb c-bl" src="icons/ornaments/corner-s-bl.png" alt=""><img class="orn cnr cb c-br" src="icons/ornaments/corner-s-br.png" alt="">
 </div>
   <script src="core.js"></script>
   <script src="actions.js"></script>

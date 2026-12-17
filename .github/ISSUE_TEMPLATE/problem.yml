@@ -24,7 +24,7 @@ body:
     attributes:
       label: Shot Toolkit version
       description: On the panel's Setup › About page, or the number in the installer's file name
-      placeholder: "0.6.2"
+      placeholder: "0.7.0"
     validations:
       required: true
   - type: input
