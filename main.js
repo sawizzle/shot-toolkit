@@ -9,7 +9,7 @@
 // Pure logic lives in core.js (codes, numbering, captions, overlay planning), actions.js (bulk marker edits) and
 // png.js (the PNG renderer); all unit-tested.
 
-const VERSION = "0.6.2";
+const VERSION = "0.7.0";
 const ppro = require("premierepro");
 const uxp = require("uxp");
 const fsStore = uxp.storage.localFileSystem;
@@ -27,7 +27,7 @@ const cfg = Object.assign({
   source: "markers", target: 0, rangeOnly: false,
   fmtPrefix: "SHOW", fmtEp: false, fmtTag: true, fmtTagLabel: "scene", tagNeighbour: true,
   ep: "", numStart: 10, numStep: 10, numPad: 4, numCont: true, numScope: "camera", defTag: "", rules: Core.DEFAULT_TAG_RULES,
-  page: "newcodes", zoom: 100, editMode: "findreplace", usedFile: null,
+  page: "newcodes", zoom: 100, style: "daddy", editMode: "findreplace", usedFile: null,
   numMode: "slot", mkSpan: true, mkLoc: true, mkPng: true, colSpan: "2", colInh: "4", colLoc: "5",
   pngTrackSeq: {}, pngX: 72, pngY: 59, pngBase: "", pngBin: "Shot ID Images", outDir: "", driveDir: "",
 }, (() => { try { return JSON.parse(localStorage.getItem(STORE_KEY) || "{}"); } catch (e) { return {}; } })());
@@ -398,6 +398,15 @@ function setZoom(z) {
   for (const b of $$("#sizeBtns [data-zoom]")) cls(b, "on", Number(b.getAttribute("data-zoom")) === cfg.zoom);
   fitWidth();
 }
+// The look (Setup › About › Style): "daddy" is the ornate one (crest band, filigree frame, chrome buttons), "plain" the
+// flat one. It is a class on #app; every ornate rule in the style sheet sits under #app.style-daddy and the ornament
+// pictures are hidden without it. Anything else that was saved counts as "daddy".
+const STYLES = ["daddy", "plain"];
+function setStyle(s) {
+  cfg.style = s === "plain" ? "plain" : "daddy"; saveCfg();
+  for (const k of STYLES) cls($("app"), "style-" + k, k === cfg.style);
+  for (const b of $$("#styleBtns [data-style]")) cls(b, "on", b.getAttribute("data-style") === cfg.style);
+}
 // A narrow panel, or a big zoom on a small one, gets a stacked layout. The width is measured in rem, so the zoom
 // counts too; it is checked on resize and on a slow timer, for hosts that do not send resize events.
 let fitKey = "";
@@ -407,7 +416,9 @@ function fitWidth() {
   const k = px + "/" + fs;
   if (k === fitKey) return;
   fitKey = k;
-  cls($("app"), "mid", px / fs < 36); cls($("app"), "narrow", px / fs < 30); cls($("app"), "tiny", px / fs < 21);
+  cls($("app"), "snug", px / fs < 40); cls($("app"), "mid", px / fs < 36); cls($("app"), "narrow", px / fs < 30); cls($("app"), "tiny", px / fs < 21);
+  // the Daddy style's crest band is sized in px (it does not grow with the text), so it steps back by the width in px
+  cls($("app"), "cw-mid", px < 580); cls($("app"), "cw-narrow", px < 480); cls($("app"), "cw-tiny", px < 290);
   try { if (currentPage() === "overlays") updatePngUi(); } catch (e) { /* not ready yet */ }
 }
 try { window.addEventListener("resize", fitWidth); } catch (e) { /* no resize events here */ }
@@ -1817,7 +1828,7 @@ async function saveLog() {
 
 // ------------------------------------------------------------------ settings file (share a set-up with the team)
 const CFG_KEYS = ["fmtPrefix", "fmtEp", "fmtTag", "fmtTagLabel", "tagNeighbour", "numStart", "numStep", "numPad", "numCont", "numScope", "numMode", "defTag", "rules",
-  "mkSpan", "mkLoc", "mkPng", "colSpan", "colInh", "colLoc", "pngX", "pngY", "pngAnchor", "pngBase", "pngBin", "outDir", "source"];   // driveDir is deliberately not here: a settings file must not be able to switch remote control on
+  "mkSpan", "mkLoc", "mkPng", "colSpan", "colInh", "colLoc", "pngX", "pngY", "pngAnchor", "pngBase", "pngBin", "outDir", "source", "style"];   // driveDir is deliberately not here: a settings file must not be able to switch remote control on
 function takeSettings(o) {
   if (!o || typeof o !== "object") return 0;
   let n = 0;
@@ -1828,7 +1839,7 @@ function takeSettings(o) {
     num: ["numStart", "numStep", "numPad", "pngX", "pngY"],
     colour: ["colSpan", "colInh", "colLoc"],
   };
-  const ONE_OF = { numScope: ["episode", "camera"], numMode: ["slot", "append"], source: ["markers", "both", "clips"], pngAnchor: ["tl", "tr", "bl", "br"] };
+  const ONE_OF = { numScope: ["episode", "camera"], numMode: ["slot", "append"], source: ["markers", "both", "clips"], pngAnchor: ["tl", "tr", "bl", "br"], style: STYLES };
   for (const k of CFG_KEYS) {
     let v = o[k];
     if (v === undefined || v === null) continue;
@@ -1839,7 +1850,7 @@ function takeSettings(o) {
     else if (ONE_OF[k] && !ONE_OF[k].includes(v)) continue;
     cfg[k] = v; n++;
   }
-  saveCfg(); applyFormat(); cfgToInputs(); renderNav(currentPage());
+  saveCfg(); applyFormat(); cfgToInputs(); setStyle(cfg.style); renderNav(currentPage());
   return n;
 }
 async function saveSettings() {
@@ -1902,6 +1913,7 @@ showStatus("");
 
 for (const it of $$(".goto")) it.addEventListener("click", () => showPage(it.getAttribute("data-goto")));
 for (const b of $$("#sizeBtns [data-zoom]")) b.addEventListener("click", () => setZoom(Number(b.getAttribute("data-zoom"))));
+for (const b of $$("#styleBtns [data-style]")) b.addEventListener("click", () => setStyle(b.getAttribute("data-style")));
 $("btnRefresh").addEventListener("click", () => refreshSeq().then(() => setStatus("Read " + $("seqName").textContent + ": " + $("seqMeta").textContent)));
 
 $("selSource").addEventListener("change", () => { cfg.source = $("selSource").value; saveCfg(); });
@@ -1999,6 +2011,7 @@ async function driveRun(cmd) {
   switch (cmd.action) {
     case "state": return;
     case "zoom": setZoom(Number(a.pct) || 100); return;
+    case "style": setStyle(a.style); return;
     case "audit": driveExtraOut = layoutAudit(); return;
     case "page": showPage(a.name); return;
     case "fill": showPage(a.page); clearOptions(a.page); driveFill(a.page, a.fields); return;
@@ -2186,6 +2199,7 @@ for (const sel of $$("select")) {
 }
 syncSwatches();
 
+setStyle(cfg.style);
 setZoom(cfg.zoom || 100);
 showPage(cfg.page || PAGE_DEFAULT);
 log("Shot Toolkit " + VERSION + " on Premiere" + (Png ? "" : " (PNG renderer not loaded)"));

@@ -76,10 +76,16 @@ Four tabs, each with its own row of pages:
 | **Add** | **New shots** (code, markers and overlay in one go) · **Overlays** (where they land, make, move) |
 | **Shots** | **Scan** (every shot in the sequence, checked) · **Captions** (the codes as an `.srt` file) |
 | **Batch** | **Colours** · **Clean names** · **Edit text** · **Match a list** · **Plate names** |
-| **Setup** | **Shot codes** · **Scene rules** (named after your middle part) · **Log** · **About** (text size) |
+| **Setup** | **Shot codes** · **Scene rules** (named after your middle part) · **Log** · **About** (text size, style) |
 
 The bottom bar shows what the panel just did. The sequence it works on is named at the top of every page. If you
 switch timelines, the panel notices, says so and refreshes instead of writing to the wrong one.
+
+### Two looks
+
+The panel ships in the **Daddy** style: a purple chrome frame, filigree corners, jewelled dividers and the Purple
+Daddy crest across the top. If you would rather have it flat, **Setup › About** switches to **Plain**, and the panel
+remembers your choice. Both looks have the same pages and buttons, and the version number sits on the same page.
 
 ## Walkthroughs
 
@@ -176,7 +182,7 @@ is installed, remove it first: Shot Toolkit installs as a new plugin and does no
 3. **Add Plugin**, choose `manifest.json` in the unzipped folder, then **Load**.
 
 Open the panel from **Window › UXP Plugins › Shot Toolkit** and dock it wherever you like. **Setup › About** has four
-text sizes.
+text sizes and two styles: **Daddy** (the ornate one) and **Plain**.
 
 ## First run
 
